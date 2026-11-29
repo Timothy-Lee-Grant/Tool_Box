@@ -980,3 +980,32 @@ Three ideas worth keeping:
 1. **Tests that touch real resources** (files, sockets, processes) are what reveal platform differences. Fakes hide them.
 2. **A flaky test is a signal, not noise.** "Passed on push, failed on PR" pointed straight at a race.
 3. **"Fire and forget" calls** (like `RequestReconcile()`) mean two threads can touch the same thing at once, even when the code reads as if it runs in order.
+
+
+
+Questions:
+
+1. When you do this:
+```
+     steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+```
+
+The `uses: actions/checkout@v4` is going to be a predefined script from github right? What is that matrix that I am seeing, and how are we using it?
+
+2. I noticed that you called `ReconcileNotificationTests` and `ToolListChangedStdioTests` integration tests. But then when I went to `ReconcileNotificationTests`, I see that it has a bunch of [Fact] items which I associate with Unit Tests. So how is this an integration test, and what is the 'lifecycle' and how do these two tests, get started up, ran, what are they testing, etc? It says that things are mocked, but I don't even know what is or is not mocked, or how that is being used.
+
+3. I am realizing that I am actually really weak on these Integration Tests idea. Can you do a full walk through and investigation of the ReconcileNotificationTests file, show me the actual objects, how we are running things, what is getting ran, how it is doing the testing. Here I am looking for more of a walk through while using the ReconcileNotificationTests as a real example that can teach me about integration testing, and also teach me about dotnet testing, because right now I am looking at the file, and I don't even know how to read it, there is so many seemingly random things such as this `Eventually` and many subclasses, etc
+
+4. Can we do the same thing now with ToolListChangedStdioTests?
+
+5. One of the things that I have realized that I'm not very strong on is the asynchronous idea. I know that there is a thread pool that the runtime uses, and I also know that this is going to mean that the runtime has created a whole bunch of real threads on the operating system, and then it essentially allocates virtual threads to run, and then when we hit this thing which is called await, that means that we are giving back to the runtime the virtual thread that we are operating on. But I am always really confused about how asynchronous functions are actually working and why they are advantageous and how this allows me to be able to service tens of thousands of requests and how it is different than if we just stalled at those locations. Then also just how and when we're creating a new thread and how we need to dispose of things. Can you give me some actual shapes so that I can see what these different things look like and how we're going to be able to turn the function into a state machine and how that helps us with asynchronous operations?
+
+I get the individual .NET primitives—async/await, Task, the ThreadPool, locks, and channels—but I struggle to keep a clear mental map of where execution actually runs, when a thread is truly blocked versus just suspended, and how high-level tasks map onto underlying threads and shared state.
+
+6. I am also trying to be able to understand operating systems much better, and yesterday I was learning about how the threads are having a stack for both user space and kernel space. But then each of those threads are running in the same process, and the process is where the heap data lives. And so, from my understanding, the heap is going to be shared between all of the different threads. And the idea of the heap is that whenever we use the new operator in C#, that is when we are going to be creating these items, which are going to be stored in the heap location, wherever that actually is, and then accessed because I think we have a pointer to those. And so I'm looking at the testing and I see that we have a whole bunch of new operators, and I also know that when we are doing things like fakes and mocks and all of this, we are kind of playing with this idea of what and where different variables are allocated memory. And so can you show me some examples using this integration test to illustrate how different variables are either being stored in the heap or being stored in the stack of a particular thread? And use this as an example to teach me about this concept and how the different types of faking might impact this, or if it doesn't impact it at all. This is a little bit more open-ended because I'm trying to learn the concepts and make connections to other things, which in this case is trying to connect testing, operating systems, fakes/mocks, etc
