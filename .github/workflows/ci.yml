@@ -1,6 +1,10 @@
 # Plan 001, Step 6 — honest CI.
 # Green here must MEAN something: real restore, real build with warnings fatal,
 # real tests. Proven capable of going red before it earned the badge (Step 6.2).
+#
+# Required checks for `next` and `main` are the job names `build-and-test` and `docker`.
+# DO NOT rename those jobs or turn them into a matrix: a matrix appends
+# "(os)" to the check name and the rulesets would wait forever (#104).
 name: CI
 
 on: [push, pull_request]
@@ -16,10 +20,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup .NET 10
+      # global.json is the single source of truth for the SDK version (#116).
+      - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          global-json-file: global.json
 
       # Plan 006, Step 3: BuildToolsTests shells out to a real arm-none-eabi-gcc
       # against fixture firmware — not mocked, same "prove it against the real
@@ -38,8 +43,64 @@ jobs:
       - name: Build
         run: dotnet build --no-restore --configuration Release -warnaserror
 
+      # E2E tests (Category=E2E) run in the separate `e2e` job below.
+      # TOOLBOX_REQUIRE_ARM_GCC=1: here the toolchain is installed, so a missing
+      # compiler must FAIL the Embedded tests, not silently skip them (#104).
       - name: Test
-        run: dotnet test --no-build --configuration Release
+        env:
+          TOOLBOX_REQUIRE_ARM_GCC: "1"
+        run: dotnet test --no-build --configuration Release --filter "Category!=E2E"
+
+  # #104: platform-specific behaviour (sockets, paths, processes — see #103) only
+  # shows up off Linux. NOT in the rulesets on purpose: a flaky platform leg must
+  # not block merges. Promote a leg by adding its check name
+  # ("cross-platform (macos-latest)" / "cross-platform (windows-latest)") to the
+  # rulesets once it has been stable. Separate job, not a matrix on build-and-test,
+  # so the required check names above stay exactly the same.
+  cross-platform:
+    name: cross-platform (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # No ARM toolchain on these legs (apt-only above). The Embedded BuildToolsTests
+      # skip themselves when arm-none-eabi-gcc/make are missing (ArmGccFact).
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore --configuration Release -warnaserror
+
+      - name: Test
+        run: dotnet test --no-build --configuration Release --filter "Category!=E2E"
+
+  # #113: black-box E2E tests (background-host contract + Docker smoke, ADR-025).
+  # Linux only: needs Docker. Not required at first; promote once stable.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: E2E tests
+        env:
+          TOOLBOX_E2E: "1"
+        run: dotnet test tests/ToolBox.E2E.Tests --configuration Release --filter "Category=E2E"
 
   # Plan 002, Step 5: the image must build and BOOT on every push — a Dockerfile
   # that only builds is untested deployment code. This job never pushes anywhere
