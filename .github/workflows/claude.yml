@@ -67,7 +67,7 @@ jobs:
       # which costs no tokens.
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          global-json-file: global.json
 
       - uses: anthropics/claude-code-action@v1
         with:
