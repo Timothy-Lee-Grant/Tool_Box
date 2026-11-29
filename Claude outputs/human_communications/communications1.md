@@ -888,3 +888,95 @@ This is the roadmap's S6 ("installers, start with the OS"). The likely shapes:
 4. **The GUI** (S2) reads `~/.local/share/ToolBox/host.json` to find that host and `admin-token` to control it.
 
 **One trap to plan for:** if you made it a **Windows Service** or a **system-wide** systemd service, it would run as a *service account*, not as you. `LocalApplicationData` would then resolve to *that account's* folder (e.g. `C:\Windows\System32\config\systemprofile\AppData\Local`), and your GUI, looking in *your* AppData, would never find `host.json` or the token. That's why "one host **per user**" points toward a **per-user** startup mechanism (systemd *user* unit, logon task, LaunchAgent), not a machine-wide service. It's worth an ADR when S6 comes up.
+
+
+---
+
+# Answers — Round 5
+
+## 1. What the Windows CI leg caught, traced step by step
+
+> *Your question, summarised:* What happened when the new Windows check failed? What kind of test caught it, how did it catch it, and what exactly is the failing path?
+
+### What happened, in one paragraph
+
+PR #125 added `cross-platform` CI legs. On its first runs, two tests failed **only on Windows**, and only some of the time, with `IOException: The process cannot access the file 'desired-state.json' because it is being used by another process`. Nothing in the code changed. The same tests had passed hundreds of times on macOS and Linux. **Windows treats a file that's open for reading differently**, and the tests happened to hit that difference.
+
+### What kind of test caught it
+
+The failing tests (`ReconcileNotificationTests` and `ToolListChangedStdioTests`) are **integration tests**: they run the **real** `ToolsetReconcilerService` (with its real background loop on another thread) against a **real file** in a temp folder, with only the notifier faked.
+
+That's the important part. **No test was written to look for this bug.** What caught it was the combination of:
+
+1. tests that use the **real file system** instead of a fake one (a fake file system would behave the same on every OS and hide the difference), and
+2. running those same tests on a **different operating system**.
+
+So the new check didn't add a test; it added a new *environment* for the existing tests. That's why the matrix was worth building.
+
+### The failing scenario, traced
+
+Take `ReconcileWithNoChange_DoesNotNotify`. Its job is to prove that a reconcile where nothing changed sends **no** `tools/list_changed` notification. Here's the test, with the line that crashed marked:
+
+```csharp
+await rig.Service.StartAsync(default);              // starts the reconciler's background loop
+
+rig.Service.RequestReconcile();                     // A: "reconcile now" (nothing changed)
+File.WriteAllText(FilePath, File_(voxel: true));    // B: line 100, CRASHED HERE on Windows
+rig.Service.RequestReconcile();                     // C: sentinel: a real change
+```
+
+The key detail: `RequestReconcile()` **doesn't do the work itself**. It just signals the background loop and returns immediately. So step A and step B overlap in time:
+
+```mermaid
+sequenceDiagram
+    participant T as Test thread
+    participant L as Reconciler loop (background thread)
+    participant F as desired-state.json
+    T->>L: A: RequestReconcile() (returns at once)
+    L->>F: Load(): File.ReadAllText opens the file to READ
+    T->>F: B: File.WriteAllText tries to open the same file to WRITE
+    Note over F: macOS/Linux: allowed, both proceed
+    Note over F: Windows: the reader's handle forbids writers → IOException
+    L->>F: reader closes the file (microseconds later, too late)
+```
+
+Step by step:
+
+1. **A.** The test asks for a reconcile. The background loop wakes up and calls `DesiredStateStore.Load()`, which runs `File.ReadAllText(Path)`.
+2. `ReadAllText` **opens the file** for a few microseconds while it reads it.
+3. **B.** Meanwhile the test thread has already moved on and calls `File.WriteAllText` on the **same file**.
+4. **On macOS/Linux**, opening a file for writing while someone else is reading it is allowed. Both continue, and the test passes.
+5. **On Windows**, a file opened the default way (`ReadAllText` shares **read** access only) **blocks other programs from writing to it** until it's closed. Step 3's write is refused, and the test crashes at line 100.
+
+### Why it only failed sometimes
+
+The reader holds the file open for **microseconds**. The crash only happens if the test's write lands **inside that tiny window**. Your check list proves it: `cross-platform (windows-latest) (push)` passed, and `(pull_request)` failed, on **the same code**. That's the signature of a **race condition**: the result depends on which thread gets there first, not on the code.
+
+### Does it matter for real users?
+
+Probably yes, which makes this more than a test problem. In real use:
+
+- the **admin API** saves the file by writing a temp file and then renaming it over `desired-state.json` (`File.Move(..., overwrite: true)` in `DesiredStateStore.Save`);
+- at the same moment, the **file watcher** (or a manual reconcile) can make the reconciler `Load()` the file.
+
+On Windows, replacing a file that another handle has open for reading can fail the same way. So a GUI user on Windows could occasionally see a settings save fail for no visible reason. That's exactly the kind of "random" bug that's miserable to diagnose from a user report, and cheap to fix now.
+
+### How it's usually fixed (for the issue you opened)
+
+- **Readers** open the file with `FileShare.ReadWrite | FileShare.Delete`, meaning "I'm reading, but others may write, replace or delete it". That's the Windows equivalent of the Unix default.
+- **Writers** retry briefly (a few attempts, a few milliseconds apart) when Windows reports the file is busy.
+- **Tests** write the file the same way production does (temp file + rename), so they exercise the real path.
+
+### The lesson
+
+| Without the Windows leg | With it |
+|---|---|
+| The bug ships in v2 | Caught on the first CI run |
+| A Windows user reports "settings sometimes don't save" | The exact file, line and exception are in a CI log |
+| Hard to reproduce on a Mac | Reproduced automatically on every PR |
+
+Three ideas worth keeping:
+
+1. **Tests that touch real resources** (files, sockets, processes) are what reveal platform differences. Fakes hide them.
+2. **A flaky test is a signal, not noise.** "Passed on push, failed on PR" pointed straight at a race.
+3. **"Fire and forget" calls** (like `RequestReconcile()`) mean two threads can touch the same thing at once, even when the code reads as if it runs in order.
