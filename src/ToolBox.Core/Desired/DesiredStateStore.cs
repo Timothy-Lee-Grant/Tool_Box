@@ -212,6 +212,11 @@ public sealed class DesiredStateStore
     /// (editor, antivirus, indexer) can hold the target open for a few milliseconds. Other errors are not retried.
     /// After the last attempt the IOException propagates to Save's catch, so Save still reports Failed.
     /// </summary>
+    // Windows reports "target has an open handle" as either IOException (sharing violation) or
+    // UnauthorizedAccessException (access denied) depending on how the other handle was opened. Both are transient.
+    private static bool IsTransientMoveError(Exception ex) =>
+        ex is IOException || (ex is UnauthorizedAccessException && OperatingSystem.IsWindows());
+
     private void MoveWithRetry(string tmp)
     {
         for (var attempt = 1; ; attempt++)
@@ -221,7 +226,7 @@ public sealed class DesiredStateStore
                 _move(tmp, Path);
                 return;
             }
-            catch (IOException) when (attempt < MoveAttempts)
+            catch (Exception ex) when (attempt < MoveAttempts && IsTransientMoveError(ex))
             {
                 _delay(TimeSpan.FromMilliseconds(25));
             }

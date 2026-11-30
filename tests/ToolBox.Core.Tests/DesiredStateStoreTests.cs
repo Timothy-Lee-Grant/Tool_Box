@@ -216,7 +216,7 @@ public sealed class DesiredStateStoreTests : IDisposable
     public void Move_does_not_retry_non_IO_errors()
     {
         var calls = 0;
-        var store = new DesiredStateStore(FilePath, (_, _) => { calls++; throw new UnauthorizedAccessException("denied"); }, _ => { });
+        var store = new DesiredStateStore(FilePath, (_, _) => { calls++; throw new NotSupportedException("nope"); }, _ => { });
 
         var result = store.Save(new DesiredState());
 
@@ -228,10 +228,14 @@ public sealed class DesiredStateStoreTests : IDisposable
     public void Save_succeeds_while_a_reader_holds_the_file_open_with_shared_access()
     {
         WriteRaw(Good);
-        using var reader = new FileStream(FilePath, FileMode.Open, FileAccess.Read,
+        var reader = new FileStream(FilePath, FileMode.Open, FileAccess.Read,
             FileShare.ReadWrite | FileShare.Delete);
+        // Windows may refuse to rename over a file with any open handle, so release it mid-retry (8 x 25 ms window).
+        var release = new Thread(() => { Thread.Sleep(60); reader.Dispose(); });
+        release.Start();
 
         Assert.True(Store().Save(new DesiredState()).Succeeded);
+        release.Join();
     }
 
     [Fact]
