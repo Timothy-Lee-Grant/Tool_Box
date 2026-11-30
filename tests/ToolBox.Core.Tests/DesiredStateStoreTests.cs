@@ -171,7 +171,7 @@ public sealed class DesiredStateStoreTests : IDisposable
     {
         WriteRaw(Good);
         var before = File.ReadAllText(FilePath);
-        var store = new DesiredStateStore(FilePath, (_, _) => throw new IOException("boom"));
+        var store = new DesiredStateStore(FilePath, (_, _) => throw new IOException("boom"), _ => { });
 
         var result = store.Save(new DesiredState());
 
@@ -179,6 +179,69 @@ public sealed class DesiredStateStoreTests : IDisposable
         Assert.Contains("boom", result.Reason);
         Assert.Equal(before, File.ReadAllText(FilePath));
         Assert.Single(Directory.GetFiles(Path.GetDirectoryName(FilePath)!));
+    }
+
+    [Fact]
+    public void Move_retries_on_IOException_then_succeeds()
+    {
+        var calls = 0;
+        var store = new DesiredStateStore(FilePath, (from, to) =>
+        {
+            if (++calls < 5) throw new IOException("sharing violation");
+            File.Move(from, to, overwrite: true);
+        }, _ => { });
+
+        var result = store.Save(new DesiredState());
+
+        Assert.Equal(DesiredStateSaveOutcome.Saved, result.Outcome);
+        Assert.Equal(5, calls);
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(FilePath)!));
+    }
+
+    [Fact]
+    public void Move_retry_is_bounded_then_Failed_and_temp_cleaned()
+    {
+        var calls = 0;
+        var store = new DesiredStateStore(FilePath, (_, _) => { calls++; throw new IOException("still locked"); }, _ => { });
+
+        var result = store.Save(new DesiredState());
+
+        Assert.Equal(DesiredStateSaveOutcome.Failed, result.Outcome);
+        Assert.Contains("still locked", result.Reason);
+        Assert.Equal(8, calls);
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(FilePath)!));
+    }
+
+    [Fact]
+    public void Move_does_not_retry_non_IO_errors()
+    {
+        var calls = 0;
+        var store = new DesiredStateStore(FilePath, (_, _) => { calls++; throw new UnauthorizedAccessException("denied"); }, _ => { });
+
+        var result = store.Save(new DesiredState());
+
+        Assert.Equal(DesiredStateSaveOutcome.Failed, result.Outcome);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public void Save_succeeds_while_a_reader_holds_the_file_open_with_shared_access()
+    {
+        WriteRaw(Good);
+        using var reader = new FileStream(FilePath, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+
+        Assert.True(Store().Save(new DesiredState()).Succeeded);
+    }
+
+    [Fact]
+    public void Load_succeeds_while_another_handle_has_the_file_open_for_writing()
+    {
+        WriteRaw(Good);
+        using var writer = new FileStream(FilePath, FileMode.Open, FileAccess.Write,
+            FileShare.ReadWrite | FileShare.Delete);
+
+        Assert.Equal(DesiredStateLoadStatus.Ok, Store().Load().Status);
     }
 
     [Fact]

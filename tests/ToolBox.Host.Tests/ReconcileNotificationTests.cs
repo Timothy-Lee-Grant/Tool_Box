@@ -81,7 +81,7 @@ public sealed class ReconcileNotificationTests : IDisposable
         var rig = MakeRig(n, File_(voxel: false));
         await rig.Service.StartAsync(default);
 
-        File.WriteAllText(FilePath, File_(voxel: true));
+        DesiredFileWriter.WriteAtomic(FilePath, File_(voxel: true));
         rig.Service.RequestReconcile();
 
         await Eventually(() => n.Count == 1);
@@ -97,7 +97,7 @@ public sealed class ReconcileNotificationTests : IDisposable
         await rig.Service.StartAsync(default);
 
         rig.Service.RequestReconcile(); // nothing changed
-        File.WriteAllText(FilePath, File_(voxel: true));
+        DesiredFileWriter.WriteAtomic(FilePath, File_(voxel: true));
         rig.Service.RequestReconcile(); // sentinel: a real change after the quiet pass
 
         await Eventually(() => n.Count >= 1);
@@ -112,9 +112,9 @@ public sealed class ReconcileNotificationTests : IDisposable
         var rig = MakeRig(n, File_(voxel: false), voxelFails: true);
         await rig.Service.StartAsync(default);
 
-        File.WriteAllText(FilePath, File_(voxel: true));
+        DesiredFileWriter.WriteAtomic(FilePath, File_(voxel: true));
         rig.Service.RequestReconcile(); // voxel start throws, gate stays closed
-        File.WriteAllText(FilePath, File_(voxel: true, embedded: true));
+        DesiredFileWriter.WriteAtomic(FilePath, File_(voxel: true, embedded: true));
         rig.Service.RequestReconcile(); // sentinel: embedded really opens
 
         await Eventually(() => n.Count >= 1);
@@ -131,7 +131,7 @@ public sealed class ReconcileNotificationTests : IDisposable
         var rig = MakeRig(n, File_(voxel: true));
         await rig.Service.StartAsync(default);
 
-        File.WriteAllText(FilePath, File_(voxel: false, embedded: true));
+        DesiredFileWriter.WriteAtomic(FilePath, File_(voxel: false, embedded: true));
         rig.Service.RequestReconcile();
 
         await Eventually(() => n.Count >= 1);
@@ -148,11 +148,11 @@ public sealed class ReconcileNotificationTests : IDisposable
         var rig = MakeRig(n, File_(voxel: false));
         await rig.Service.StartAsync(default);
 
-        File.WriteAllText(FilePath, File_(voxel: true));
+        DesiredFileWriter.WriteAtomic(FilePath, File_(voxel: true));
         rig.Service.NotifyDesiredStateChanged();
-        File.WriteAllText(FilePath, File_(voxel: false));
+        DesiredFileWriter.WriteAtomic(FilePath, File_(voxel: false));
         rig.Service.NotifyDesiredStateChanged();
-        File.WriteAllText(FilePath, File_(voxel: true));
+        DesiredFileWriter.WriteAtomic(FilePath, File_(voxel: true));
         rig.Service.NotifyDesiredStateChanged();
 
         await Eventually(() => rig.Clock.PendingTimers == 1);
@@ -185,12 +185,12 @@ public sealed class ReconcileNotificationTests : IDisposable
         var rig = MakeRig(n, File_(voxel: false));
         await rig.Service.StartAsync(default);
 
-        File.WriteAllText(FilePath, File_(voxel: true));
+        DesiredFileWriter.WriteAtomic(FilePath, File_(voxel: true));
         rig.Service.RequestReconcile();
         await Eventually(() => n.Calls == 1);
 
         // The loop survived: a second change is still reconciled and notified.
-        File.WriteAllText(FilePath, File_(voxel: false));
+        DesiredFileWriter.WriteAtomic(FilePath, File_(voxel: false));
         rig.Service.RequestReconcile();
         await Eventually(() => n.Calls == 2);
         Assert.False(rig.Gate.IsOn("voxel"));

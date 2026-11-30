@@ -85,7 +85,7 @@ public sealed class ToolListChangedStdioTests : IAsyncLifetime
     {
         Assert.DoesNotContain("place_block", await ToolNamesAsync());
 
-        File.WriteAllText(FilePath, VoxelFile(on: true));
+        DesiredFileWriter.WriteAtomic(FilePath, VoxelFile(on: true));
         _host.Services.GetRequiredService<IToolsetReconciler>().RequestReconcile();
 
         await AwaitNotificationAsync();
@@ -100,13 +100,13 @@ public sealed class ToolListChangedStdioTests : IAsyncLifetime
         var reconciler = _host.Services.GetRequiredService<IToolsetReconciler>();
 
         reconciler.RequestReconcile(); // nothing changed: must not notify
-        File.WriteAllText(FilePath, VoxelFile(on: true));
+        DesiredFileWriter.WriteAtomic(FilePath, VoxelFile(on: true));
         reconciler.RequestReconcile();
         await AwaitNotificationAsync();
         Assert.Contains("place_block", await ToolNamesAsync());
 
         reconciler.RequestReconcile(); // still nothing changed
-        File.WriteAllText(FilePath, VoxelFile(on: false));
+        DesiredFileWriter.WriteAtomic(FilePath, VoxelFile(on: false));
         reconciler.RequestReconcile(); // sentinel: a real change
         await AwaitNotificationAsync();
         Assert.DoesNotContain("place_block", await ToolNamesAsync());

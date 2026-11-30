@@ -47,16 +47,20 @@ public sealed class DesiredStateStore
     // One lock for all stores in the process: two instances pointing at the same file must not interleave.
     private static readonly object SaveLock = new();
 
+    private const int MoveAttempts = 8;
+
     private readonly Action<string, string> _move;
+    private readonly Action<TimeSpan> _delay;
     private readonly DesiredStateMigrator _migrator = new();
 
     public string Path { get; }
 
     public DesiredStateStore(string? path = null) : this(path, null) { }
 
-    internal DesiredStateStore(string? path, Action<string, string>? move)
+    internal DesiredStateStore(string? path, Action<string, string>? move, Action<TimeSpan>? delay = null)
     {
         Path = path ?? DefaultPath();
+        _delay = delay ?? Thread.Sleep;
         _move = move ?? ((from, to) => File.Move(from, to, overwrite: true));
     }
 
@@ -87,7 +91,15 @@ public sealed class DesiredStateStore
                 return new(new DesiredState(), DesiredStateLoadStatus.Missing, Path);
             }
 
-            var text = File.ReadAllText(Path);
+            // FileShare.ReadWrite | Delete: on Windows, ReadAllText's default (FileShare.Read) would block a
+            // concurrent write or rename-over for as long as we read. Never be the reason a writer fails.
+            string text;
+            using (var fs = new FileStream(Path, FileMode.Open, FileAccess.Read,
+                       FileShare.ReadWrite | FileShare.Delete))
+            using (var reader = new StreamReader(fs))
+            {
+                text = reader.ReadToEnd();
+            }
             if (string.IsNullOrWhiteSpace(text))
             {
                 return Fail(DesiredStateLoadStatus.Corrupt, "the file is empty.");
@@ -177,7 +189,7 @@ public sealed class DesiredStateStore
                     fs.Flush(flushToDisk: true);
                 }
 
-                _move(tmp, Path);
+                MoveWithRetry(tmp);
                 tmp = null; // moved: nothing to clean up
                 return new(DesiredStateSaveOutcome.Saved, Path, null, backup);
             }
@@ -191,6 +203,27 @@ public sealed class DesiredStateStore
                 {
                     try { File.Delete(tmp); } catch (Exception) { /* best effort */ }
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Renames over the target, retrying briefly on <see cref="IOException"/>: on Windows a reader we don't control
+    /// (editor, antivirus, indexer) can hold the target open for a few milliseconds. Other errors are not retried.
+    /// After the last attempt the IOException propagates to Save's catch, so Save still reports Failed.
+    /// </summary>
+    private void MoveWithRetry(string tmp)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                _move(tmp, Path);
+                return;
+            }
+            catch (IOException) when (attempt < MoveAttempts)
+            {
+                _delay(TimeSpan.FromMilliseconds(25));
             }
         }
     }
