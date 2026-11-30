@@ -888,3 +888,718 @@ This is the roadmap's S6 ("installers, start with the OS"). The likely shapes:
 4. **The GUI** (S2) reads `~/.local/share/ToolBox/host.json` to find that host and `admin-token` to control it.
 
 **One trap to plan for:** if you made it a **Windows Service** or a **system-wide** systemd service, it would run as a *service account*, not as you. `LocalApplicationData` would then resolve to *that account's* folder (e.g. `C:\Windows\System32\config\systemprofile\AppData\Local`), and your GUI, looking in *your* AppData, would never find `host.json` or the token. That's why "one host **per user**" points toward a **per-user** startup mechanism (systemd *user* unit, logon task, LaunchAgent), not a machine-wide service. It's worth an ADR when S6 comes up.
+
+
+---
+
+# Answers — Round 5
+
+## 1. What the Windows CI leg caught, traced step by step
+
+> *Your question, summarised:* What happened when the new Windows check failed? What kind of test caught it, how did it catch it, and what exactly is the failing path?
+
+### What happened, in one paragraph
+
+PR #125 added `cross-platform` CI legs. On its first runs, two tests failed **only on Windows**, and only some of the time, with `IOException: The process cannot access the file 'desired-state.json' because it is being used by another process`. Nothing in the code changed. The same tests had passed hundreds of times on macOS and Linux. **Windows treats a file that's open for reading differently**, and the tests happened to hit that difference.
+
+### What kind of test caught it
+
+The failing tests (`ReconcileNotificationTests` and `ToolListChangedStdioTests`) are **integration tests**: they run the **real** `ToolsetReconcilerService` (with its real background loop on another thread) against a **real file** in a temp folder, with only the notifier faked.
+
+That's the important part. **No test was written to look for this bug.** What caught it was the combination of:
+
+1. tests that use the **real file system** instead of a fake one (a fake file system would behave the same on every OS and hide the difference), and
+2. running those same tests on a **different operating system**.
+
+So the new check didn't add a test; it added a new *environment* for the existing tests. That's why the matrix was worth building.
+
+### The failing scenario, traced
+
+Take `ReconcileWithNoChange_DoesNotNotify`. Its job is to prove that a reconcile where nothing changed sends **no** `tools/list_changed` notification. Here's the test, with the line that crashed marked:
+
+```csharp
+await rig.Service.StartAsync(default);              // starts the reconciler's background loop
+
+rig.Service.RequestReconcile();                     // A: "reconcile now" (nothing changed)
+File.WriteAllText(FilePath, File_(voxel: true));    // B: line 100, CRASHED HERE on Windows
+rig.Service.RequestReconcile();                     // C: sentinel: a real change
+```
+
+The key detail: `RequestReconcile()` **doesn't do the work itself**. It just signals the background loop and returns immediately. So step A and step B overlap in time:
+
+```mermaid
+sequenceDiagram
+    participant T as Test thread
+    participant L as Reconciler loop (background thread)
+    participant F as desired-state.json
+    T->>L: A: RequestReconcile() (returns at once)
+    L->>F: Load(): File.ReadAllText opens the file to READ
+    T->>F: B: File.WriteAllText tries to open the same file to WRITE
+    Note over F: macOS/Linux: allowed, both proceed
+    Note over F: Windows: the reader's handle forbids writers → IOException
+    L->>F: reader closes the file (microseconds later, too late)
+```
+
+Step by step:
+
+1. **A.** The test asks for a reconcile. The background loop wakes up and calls `DesiredStateStore.Load()`, which runs `File.ReadAllText(Path)`.
+2. `ReadAllText` **opens the file** for a few microseconds while it reads it.
+3. **B.** Meanwhile the test thread has already moved on and calls `File.WriteAllText` on the **same file**.
+4. **On macOS/Linux**, opening a file for writing while someone else is reading it is allowed. Both continue, and the test passes.
+5. **On Windows**, a file opened the default way (`ReadAllText` shares **read** access only) **blocks other programs from writing to it** until it's closed. Step 3's write is refused, and the test crashes at line 100.
+
+### Why it only failed sometimes
+
+The reader holds the file open for **microseconds**. The crash only happens if the test's write lands **inside that tiny window**. Your check list proves it: `cross-platform (windows-latest) (push)` passed, and `(pull_request)` failed, on **the same code**. That's the signature of a **race condition**: the result depends on which thread gets there first, not on the code.
+
+### Does it matter for real users?
+
+Probably yes, which makes this more than a test problem. In real use:
+
+- the **admin API** saves the file by writing a temp file and then renaming it over `desired-state.json` (`File.Move(..., overwrite: true)` in `DesiredStateStore.Save`);
+- at the same moment, the **file watcher** (or a manual reconcile) can make the reconciler `Load()` the file.
+
+On Windows, replacing a file that another handle has open for reading can fail the same way. So a GUI user on Windows could occasionally see a settings save fail for no visible reason. That's exactly the kind of "random" bug that's miserable to diagnose from a user report, and cheap to fix now.
+
+### How it's usually fixed (for the issue you opened)
+
+- **Readers** open the file with `FileShare.ReadWrite | FileShare.Delete`, meaning "I'm reading, but others may write, replace or delete it". That's the Windows equivalent of the Unix default.
+- **Writers** retry briefly (a few attempts, a few milliseconds apart) when Windows reports the file is busy.
+- **Tests** write the file the same way production does (temp file + rename), so they exercise the real path.
+
+### The lesson
+
+| Without the Windows leg | With it |
+|---|---|
+| The bug ships in v2 | Caught on the first CI run |
+| A Windows user reports "settings sometimes don't save" | The exact file, line and exception are in a CI log |
+| Hard to reproduce on a Mac | Reproduced automatically on every PR |
+
+Three ideas worth keeping:
+
+1. **Tests that touch real resources** (files, sockets, processes) are what reveal platform differences. Fakes hide them.
+2. **A flaky test is a signal, not noise.** "Passed on push, failed on PR" pointed straight at a race.
+3. **"Fire and forget" calls** (like `RequestReconcile()`) mean two threads can touch the same thing at once, even when the code reads as if it runs in order.
+
+
+
+Questions:
+
+1. When you do this:
+```
+     steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+```
+
+The `uses: actions/checkout@v4` is going to be a predefined script from github right? What is that matrix that I am seeing, and how are we using it?
+
+2. I noticed that you called `ReconcileNotificationTests` and `ToolListChangedStdioTests` integration tests. But then when I went to `ReconcileNotificationTests`, I see that it has a bunch of [Fact] items which I associate with Unit Tests. So how is this an integration test, and what is the 'lifecycle' and how do these two tests, get started up, ran, what are they testing, etc? It says that things are mocked, but I don't even know what is or is not mocked, or how that is being used.
+
+3. I am realizing that I am actually really weak on these Integration Tests idea. Can you do a full walk through and investigation of the ReconcileNotificationTests file, show me the actual objects, how we are running things, what is getting ran, how it is doing the testing. Here I am looking for more of a walk through while using the ReconcileNotificationTests as a real example that can teach me about integration testing, and also teach me about dotnet testing, because right now I am looking at the file, and I don't even know how to read it, there is so many seemingly random things such as this `Eventually` and many subclasses, etc
+
+4. Can we do the same thing now with ToolListChangedStdioTests?
+
+5. One of the things that I have realized that I'm not very strong on is the asynchronous idea. I know that there is a thread pool that the runtime uses, and I also know that this is going to mean that the runtime has created a whole bunch of real threads on the operating system, and then it essentially allocates virtual threads to run, and then when we hit this thing which is called await, that means that we are giving back to the runtime the virtual thread that we are operating on. But I am always really confused about how asynchronous functions are actually working and why they are advantageous and how this allows me to be able to service tens of thousands of requests and how it is different than if we just stalled at those locations. Then also just how and when we're creating a new thread and how we need to dispose of things. Can you give me some actual shapes so that I can see what these different things look like and how we're going to be able to turn the function into a state machine and how that helps us with asynchronous operations?
+
+I get the individual .NET primitives—async/await, Task, the ThreadPool, locks, and channels—but I struggle to keep a clear mental map of where execution actually runs, when a thread is truly blocked versus just suspended, and how high-level tasks map onto underlying threads and shared state.
+
+6. I am also trying to be able to understand operating systems much better, and yesterday I was learning about how the threads are having a stack for both user space and kernel space. But then each of those threads are running in the same process, and the process is where the heap data lives. And so, from my understanding, the heap is going to be shared between all of the different threads. And the idea of the heap is that whenever we use the new operator in C#, that is when we are going to be creating these items, which are going to be stored in the heap location, wherever that actually is, and then accessed because I think we have a pointer to those. And so I'm looking at the testing and I see that we have a whole bunch of new operators, and I also know that when we are doing things like fakes and mocks and all of this, we are kind of playing with this idea of what and where different variables are allocated memory. And so can you show me some examples using this integration test to illustrate how different variables are either being stored in the heap or being stored in the stack of a particular thread? And use this as an example to teach me about this concept and how the different types of faking might impact this, or if it doesn't impact it at all. This is a little bit more open-ended because I'm trying to learn the concepts and make connections to other things, which in this case is trying to connect testing, operating systems, fakes/mocks, etc
+
+---
+
+# Answers — Round 6
+
+## 1. `uses:` and the matrix in `ci.yml`
+
+### `uses:` = run someone's published action
+
+Close to what you thought, with one refinement. `actions/checkout@v4` isn't a built-in script. It's a **public GitHub repository** (`github.com/actions/checkout`) at the git tag `v4`. That repo contains an `action.yml` and a small JavaScript program. Anyone can publish an action; the `actions/` organisation just happens to be maintained by GitHub. A step is one of two shapes:
+
+```yaml
+- uses: owner/repo@ref     # run a packaged action (with optional `with:` inputs)
+- run: some shell command  # run commands directly in the runner's shell
+```
+
+What these two do:
+- **`actions/checkout@v4`**: the runner starts as an **empty virtual machine**. This clones your repository, at the exact commit that triggered the run, into the runner's working folder. Without it there's no code to build.
+- **`actions/setup-dotnet@v4` with `global-json-file: global.json`**: reads your `global.json` (`"version": "10.0.100", "rollForward": "latestFeature"`) and installs a matching .NET SDK on that VM. So CI uses the SDK your file says, not whatever the VM happens to have.
+
+### The matrix
+
+A **matrix** means "run this one job definition several times, once per value." The shape in your file:
+
+```yaml
+cross-platform:
+  name: cross-platform (${{ matrix.os }})
+  runs-on: ${{ matrix.os }}
+  strategy:
+    fail-fast: false
+    matrix:
+      os: [macos-latest, windows-latest]
+```
+
+GitHub **expands** that into two independent jobs before running anything:
+
+```
+cross-platform (macos-latest)    runs-on: macos-latest     → checkout, setup, restore, build, test
+cross-platform (windows-latest)  runs-on: windows-latest   → checkout, setup, restore, build, test
+```
+
+`${{ matrix.os }}` is replaced in each copy. Two lists (say `os: [a, b]` and `dotnet: [8, 10]`) would give the **cross product**: 4 jobs. `fail-fast: false` means one leg failing does **not** cancel the other, so you still learn whether macOS passed when Windows failed.
+
+**Why `build-and-test` is *not* a matrix:** a matrix appends `(os)` to the check name. Your branch rulesets require a check named exactly `build-and-test`; it would become `build-and-test (ubuntu-latest)`, and the ruleset would wait forever for a name that never appears. The comment at the top of `ci.yml` (#104) records this.
+
+---
+
+## 2. `[Fact]` doesn't mean "unit test"
+
+`[Fact]` is just **xUnit's marker for "this method is a test that takes no parameters."** (Its sibling `[Theory]` marks a test that runs once per data row.) It says nothing about *what kind* of test it is. Unit, integration and end-to-end all use `[Fact]`.
+
+**What makes a test "unit" or "integration" is how much real code it wires together:**
+
+| Kind | What's real | Example in your repo |
+|---|---|---|
+| **Unit** | One class; its collaborators are faked | `ToolsetReconcilerTests` (the reconciler logic alone) |
+| **Integration (narrow)** | Several real classes working together, plus real resources like files | `ReconcileNotificationTests` |
+| **Integration (wide)** | The production composition, a real protocol stack | `ToolListChangedStdioTests` |
+| **End-to-end** | The real executable, started as a real process | `ToolListChangedChildProcessTests`, the `e2e` CI job |
+
+**In `ReconcileNotificationTests`, here's what's real vs. faked:**
+
+| Real (production code) | Faked (written in the test file) | Why it's faked |
+|---|---|---|
+| `ToolsetReconcilerService` + its background loop + its `Channel` | `CountingNotifier` / `ThrowingNotifier` (stand-ins for `IToolListChangedNotifier`) | The notifier *is* what's being observed: we count calls instead of sending MCP messages |
+| `ToolsetReconciler`, `ToolsetGate`, `ToolsetStatusBoard` | `FakeLifecycle` (instead of the real Voxel/Embedded lifecycles) | The real ones open ports and touch hardware; a fake can also be told to fail on purpose |
+| `DesiredStateStore`, `DesiredRosterSource`, `EnabledResolution` | `NullLogger` | Logs aren't under test |
+| **A real `desired-state.json` on disk** | `ManualClock` (instead of real time) | So the debounce test controls time instead of waiting 300 ms |
+
+Six real classes, a real thread and a real file working together make it an integration test, even though only the notifier's *edges* are faked. Q3 walks through it line by line.
+
+---
+
+## 3. Reading `ReconcileNotificationTests`, top to bottom
+
+### How xUnit runs it (the lifecycle)
+
+```
+dotnet test
+ └─ builds, then starts a separate "testhost" process
+     └─ xUnit loads ToolBox.Host.Tests.dll, finds every [Fact] by reflection
+         └─ for EACH [Fact] method:
+              1. new ReconcileNotificationTests()   ← a FRESH instance per test
+                   (field initialisers run: a new temp folder is created)
+              2. call the test method, await its Task
+              3. Dispose()                          ← temp folder deleted
+```
+
+Two consequences:
+- **Every test gets its own instance and its own temp folder**, so tests can't see each other's files or counters. The constructor (here, field initialisers) is **setup**, and `Dispose()` is **teardown**. xUnit has no `[SetUp]` attribute; it uses normal C# construction and disposal.
+- Tests **in the same class** run one at a time. **Different classes** may run in parallel, which is another reason each test needs its own folder.
+
+### The pieces, in file order
+
+**① The nested classes are hand-written fakes (test doubles).** They're nested only so they stay private to this file:
+
+```csharp
+private sealed class CountingNotifier : IToolListChangedNotifier   // a "spy": records what happened
+{
+    private int _count;
+    public int Count => Volatile.Read(ref _count);
+    public ValueTask NotifyAsync(CancellationToken ct) { Interlocked.Increment(ref _count); return ValueTask.CompletedTask; }
+}
+```
+
+The service only knows the **interface**, so it can't tell the fake from the real `StdioToolListChangedNotifier`. That's the notifier seam from Round 2 being used. `Interlocked`/`Volatile` are there because `NotifyAsync` is called on the **loop thread** while `Count` is read on the **test thread** (Q5/Q6 explain why that matters).
+
+- `FakeLifecycle(id, failToStart)` is a **stub**: it returns canned results, and can be told to throw `"boom"` on start.
+- `ThrowingNotifier` is a spy that always throws. It's used to prove the loop survives a broken notifier.
+
+**② Per-test state:**
+
+```csharp
+private readonly string _dir = Directory.CreateTempSubdirectory("toolbox-notify-").FullName;
+private string FilePath => Path.Combine(_dir, "desired-state.json");
+public void Dispose() => Directory.Delete(_dir, recursive: true);
+```
+
+**③ `File_(voxel, embedded)`** just builds the JSON text of a desired-state file, using C# raw string literals (`"""..."""`) so the quotes don't need escaping.
+
+**④ `MakeRig`: a hand-built composition root.** This is the key method. It wires up by hand what `AddToolBoxServer()` wires up with DI in production, swapping in fakes at the edges:
+
+```mermaid
+flowchart TD
+  S["ToolsetReconcilerService (REAL)<br/>owns: Channel, background loop"] --> R["ToolsetReconciler (REAL)"]
+  S --> G["ToolsetGate (REAL)"]
+  S --> N["notifier: CountingNotifier (FAKE)"]
+  S --> RO["DesiredRosterSource (REAL)"] --> ST["DesiredStateStore (REAL)"] --> F[("temp desired-state.json (REAL FILE)")]
+  S --> C["clock: ManualClock (FAKE)"]
+  R --> L1["FakeLifecycle('voxel')"]
+  R --> L2["FakeLifecycle('embedded')"]
+  R --> G
+```
+
+Note `watchFile: false`: the real file watcher is switched off, so the test *chooses* when a reconcile happens (`RequestReconcile()` / `NotifyDesiredStateChanged()`) instead of depending on OS file events. The `Rig` record just bundles the three objects the tests need to poke at: service, gate and clock.
+
+**⑤ `Eventually`: waiting for another thread without guessing.**
+
+```csharp
+private static async Task Eventually(Func<bool> condition)
+{
+    var deadline = DateTime.UtcNow.AddSeconds(10);
+    while (!condition())
+    {
+        if (DateTime.UtcNow > deadline) throw new TimeoutException("condition not met in time");
+        await Task.Delay(10);
+    }
+}
+```
+
+The work happens on the background loop, so the test can't just assert right after `RequestReconcile()`: the loop may not have run yet. A fixed `Thread.Sleep(500)` would be both slow and flaky. `Eventually` checks the condition every 10 ms and returns **as soon as** it's true, failing after 10 s. `Func<bool>` is a function you pass in; `() => n.Count == 1` is that function.
+
+### One test, traced across both threads
+
+```csharp
+[Fact]
+public async Task EnablingAToolset_NotifiesOnce()
+{
+    var n = new CountingNotifier();                 // ARRANGE
+    var rig = MakeRig(n, File_(voxel: false));
+    await rig.Service.StartAsync(default);
+
+    File.WriteAllText(FilePath, File_(voxel: true)); // ACT
+    rig.Service.RequestReconcile();
+
+    await Eventually(() => n.Count == 1);          // ASSERT
+    Assert.True(rig.Gate.IsOn("voxel"));
+    await rig.Service.StopAsync(default);
+}
+```
+
+```mermaid
+sequenceDiagram
+    participant T as Test thread
+    participant Ch as Channel
+    participant L as Loop (pool thread)
+    T->>T: StartAsync: initial reconcile (voxel off), then Task.Run(RunAsync)
+    L->>Ch: await WaitToReadAsync (suspended, using no thread)
+    T->>T: write file: voxel=true
+    T->>Ch: RequestReconcile() = TryWrite(true), returns at once
+    Ch-->>L: wakes up
+    L->>L: snapshot before=[], Refresh() reads file, reconcile starts voxel, gate opens
+    L->>L: snapshot after=[voxel] ≠ before → notifier.NotifyAsync → Count=1
+    T->>T: Eventually polls… Count==1 ✔
+    T->>T: assert gate open; StopAsync cancels the loop and stops toolsets
+```
+
+That's the **Arrange / Act / Assert** shape every test follows.
+
+### The clever bits in the other tests
+
+- **Proving something *didn't* happen** (`ReconcileWithNoChange_DoesNotNotify`). You can't wait for "no notification," because how long would you wait? Instead the test sends a quiet request, then a **sentinel**: a real change that *must* notify. Once the count reaches 1, the quiet pass has already been processed (the channel is first-in, first-out), so a count of exactly 1 proves the quiet pass added nothing.
+  *Worth thinking about:* the loop drains the channel (`while (TryRead(out _)) {}`), so two requests that arrive together can be **merged into one pass**. When that happens, the "quiet pass" never runs separately and the test proves a bit less than it seems to. It still passes, just more weakly. Spotting how a test could pass for the wrong reason is a good reviewer habit.
+- **Controlling time** (`DebouncedBurstOfEdits_NotifiesOnce`). The loop calls `Task.Delay(_debounce, _time, ct)`. With `ManualClock` as `_time`, that delay creates a *fake timer* that only fires when the test calls `rig.Clock.Advance(300 ms)`. So the test waits until exactly one timer is pending (three edits collapsed into one), asserts that **nothing** has been notified yet, advances time, and asserts **one** notification. No real waiting, no flakiness. This is the clock seam from Round 2 in action.
+- **Robustness** (`ANotifierThatThrows_DoesNotBreakTheLoop`) proves the `try/catch` in `NotifySafelyAsync` keeps the loop alive.
+
+---
+
+## 4. `ToolListChangedStdioTests`: the wider integration test
+
+**What it proves:** when the roster changes, a **real MCP client** really receives `notifications/tools/list_changed` through the **real SDK**, and a fresh `tools/list` really shows the new tools.
+
+### Real vs. substituted
+
+Almost everything is real. The only swap is the **wire**:
+
+| Real | Substituted |
+|---|---|
+| `AddToolBoxServer()`, the production composition root with the real DI container | stdin/stdout → **two in-memory `Pipe`s** |
+| The real MCP SDK server **and** a real `McpClient` speaking real JSON-RPC | Config comes from memory: a temp `Desired:Path`, viewer port `0` (OS picks) |
+| The real `StdioToolListChangedNotifier` (swapped in exactly as `Program.cs` does) | Logging providers cleared |
+| The real reconciler service, gate and **real Voxel lifecycle** | |
+
+### The pipe trick (a "shape")
+
+A `Pipe` is an in-process byte buffer with a writing end and a reading end. Two of them, crossed, replace a process's stdin/stdout:
+
+```
+               clientToServer pipe
+ McpClient  ── Writer ───────────────▶ Reader ──  MCP server   (server's "stdin")
+            ◀─ Reader ─────────────── Writer ──                (server's "stdout")
+               serverToClient pipe
+```
+
+`WithStreamServerTransport(...)` is the same SDK code `WithStdioServerTransport()` uses, just given these streams instead of the console's.
+
+### Lifecycle: `IAsyncLifetime` instead of `IDisposable`
+
+Starting a host and connecting a client are **async**, and a constructor can't `await`. So xUnit offers `IAsyncLifetime`:
+
+```
+new ToolListChangedStdioTests()    → temp folder created (field initialiser)
+await InitializeAsync()            → write file (voxel off), build + start host, connect client,
+                                     register the notification handler
+await <test method>()
+await DisposeAsync()               → dispose client, stop host, delete temp folder
+```
+
+### Waiting for an event instead of polling
+
+```csharp
+private readonly SemaphoreSlim _notifications = new(0);    // starts with 0 permits
+// in InitializeAsync, the client's handler:
+_client.RegisterNotificationHandler(NotificationMethods.ToolListChangedNotification, (_, _) =>
+{
+    Interlocked.Increment(ref _count);
+    _notifications.Release();          // +1 permit
+    return ValueTask.CompletedTask;
+});
+// in the test:
+Assert.True(await _notifications.WaitAsync(Bound), "no tools/list_changed within the bound");
+```
+
+A semaphore is a counter of "permits." `WaitAsync` suspends until a permit exists, then takes it. Here each notification adds one permit, so the test resumes **exactly when** a notification arrives. Unlike `Eventually`, it doesn't poll. `Bound` (30 s) is a safety limit so a broken build fails instead of hanging.
+
+### The full path of `EnablingVoxel_PushesListChanged_ThenToolsListShowsPlaceBlock`
+
+1. `ListToolsAsync()`: a real `tools/list` JSON-RPC round trip through the pipes. `place_block` is absent, because voxel is off and the gate filters it out.
+2. The test writes `voxel: true` to the file and gets the **real** reconciler from the host's DI container: `_host.Services.GetRequiredService<IToolsetReconciler>().RequestReconcile()`.
+3. The loop refreshes the roster, starts the **real** Voxel lifecycle (its viewer binds port 0), and opens the gate.
+4. The snapshot changed, so `StdioToolListChangedNotifier` asks DI for the `McpServer` and calls `SendNotificationAsync`. A JSON-RPC notification is written into the `serverToClient` pipe.
+5. The client reads it and runs the handler: count = 1, semaphore released.
+6. The test resumes, calls `tools/list` again, and `place_block` is now there.
+
+### Where the two tests sit on the spectrum
+
+```
+ToolsetReconcilerTests        ReconcileNotificationTests     ToolListChangedStdioTests        ToolListChangedChildProcessTests
+(unit: reconciler alone)  →   (service + file, fake notifier) → (production DI + real SDK, pipes) → (real exe, real stdin/stdout)
+faster, pinpoints logic                                                                        slower, proves real wiring
+```
+
+Each level answers a different question. The narrow test proves the **"notify only when the snapshot changed"** logic quickly and precisely. The stdio test proves the **wiring**: DI, the SDK and JSON-RPC really deliver it. The child-process test proves **`Program.cs`** registers the stdio notifier. When the narrow test fails, you know it's the logic; when only the wide one fails, it's the wiring.
+
+---
+
+## 5. Async: where code actually runs
+
+### First, correct one piece of the model
+
+.NET has **no virtual threads** (that's Java's newer model). There are only two things:
+- **OS threads**, some of which belong to the **ThreadPool**, and
+- **Tasks**, which are **not threads**. A `Task` is a heap object that means "a result that will exist later." It doesn't run anything; it's a promise plus a list of what to do when it completes.
+
+And `await` doesn't "hand back a virtual thread." It **returns from the method early**, leaving a note saying "call me back when this Task completes." The *real* thread that was running the method is then free to go do other work.
+
+### The shapes
+
+**A Task** (simplified):
+
+```c
+struct Task {
+    int        status;          // WaitingForActivation, RanToCompletion, Faulted, Canceled
+    object     result;          // Task<T>: the value, once there is one
+    Exception  exception;       // if it failed
+    Action     continuation;    // "who to call when I complete" (often a state machine's MoveNext)
+};
+```
+
+**The ThreadPool:**
+
+```c
+struct ThreadPool {
+    Queue<WorkItem>  globalQueue;     // Task.Run puts work here
+    Worker           workers[N];      // real OS threads; N grows and shrinks on demand ("hill climbing")
+    IoPoller         io;              // epoll (Linux) / IOCP (Windows): the kernel's "data arrived" notifications
+};
+struct Worker {
+    OsThread         thread;          // 1 OS thread, with its own stack (~1 MB reserved)
+    Deque<WorkItem>  localQueue;      // work it queued itself; idle workers steal from each other
+};
+```
+
+**The state machine the compiler generates.** Take a simplified version of your reconciler loop:
+
+```csharp
+async Task RunAsync(CancellationToken ct)
+{
+    while (await _signals.Reader.WaitToReadAsync(ct))   // await #1
+        await ReconcileOnceAsync(ct);                     // await #2
+}
+```
+
+The compiler rewrites it into roughly this shape:
+
+```c
+struct RunAsync_StateMachine {
+    int                     state;      // -1 = running, 0 = paused at await #1, 1 = paused at await #2
+    AsyncTaskMethodBuilder  builder;    // owns the Task that RunAsync returned to its caller
+    ToolsetReconcilerService* self;     // `this`
+    CancellationToken       ct;         // parameters and locals that live across an await become FIELDS
+    ValueTaskAwaiter<bool>  awaiter1;   // "the thing I'm waiting on" at await #1
+    TaskAwaiter             awaiter2;   // ... at await #2
+};
+
+void MoveNext() {
+    switch (state) {
+      case 0: goto resume1;            // jump back to exactly where we paused
+      case 1: goto resume2;
+    }
+  loop:
+    awaiter1 = self->_signals.Reader.WaitToReadAsync(ct).GetAwaiter();
+    if (!awaiter1.IsCompleted) {        // nothing in the channel yet?
+        state = 0;
+        awaiter1.OnCompleted(MoveNext); // "call MoveNext again when it completes"
+        return;                         // ← THE THREAD LEAVES. Nothing is blocked.
+    }
+  resume1:
+    if (!awaiter1.GetResult()) goto done;
+    awaiter2 = self->ReconcileOnceAsync(ct).GetAwaiter();
+    if (!awaiter2.IsCompleted) { state = 1; awaiter2.OnCompleted(MoveNext); return; }
+  resume2:
+    awaiter2.GetResult();
+    goto loop;
+  done:
+    builder.SetResult();               // completes the Task the caller is awaiting
+}
+```
+
+So an `async` method is **one function chopped into pieces at every `await`**. Its local variables move into a heap object so they survive while no stack exists for it. `state` remembers which piece runs next.
+
+### Blocked vs. suspended: the key distinction
+
+| | **Blocked** | **Suspended (awaiting)** |
+|---|---|---|
+| What's waiting | An **OS thread**, asleep in the kernel | A **state machine object** on the heap |
+| Holds | A whole thread + its stack (~1 MB reserved) | A few hundred bytes |
+| Caused by | `Thread.Sleep`, `task.Result`, `task.Wait()`, `lock` contention, synchronous `File.Read`, `socket.Receive` | `await` on something not yet complete |
+| Can that thread do other work? | No | Yes: it went back to the pool |
+
+### Why this lets a server handle tens of thousands of requests
+
+Imagine 10,000 connected clients, each request waiting 100 ms on I/O (a database, a file, the network).
+- **Blocking:** each waiting request pins a thread. 10,000 threads means ~10 GB of reserved stack, plus the OS constantly switching between sleeping threads. The pool can't create threads that fast, so requests queue up.
+- **Async:** each waiting request is a ~few-hundred-byte state machine. **No thread is involved while waiting**: the kernel (epoll/IOCP) is watching the sockets. A handful of pool threads, roughly one per CPU core, run whichever continuations are ready.
+
+Async doesn't make any single request faster. It makes **waiting free**, so the same threads serve far more requests. It helps **I/O-bound** work (waiting); it does nothing for **CPU-bound** work (computing).
+
+### One `await` on a socket, step by step
+
+1. Pool thread **#7** runs your code and calls `await stream.ReadAsync(buf)`.
+2. .NET asks the kernel to tell it when data arrives (registers with epoll/IOCP) and returns an **incomplete** Task.
+3. The state machine sets `state = 0`, registers `MoveNext` as the continuation, and **returns**. Thread #7 goes back to the pool and runs someone else's work.
+4. ...time passes; **no thread is waiting for this read**...
+5. Data arrives. The kernel tells .NET's I/O poller, which **completes the Task**, and the Task queues `MoveNext` to the pool.
+6. Pool thread **#3** (maybe a different thread!) runs `MoveNext`, which jumps to `resume1` and continues where it left off.
+
+That's why code after an `await` may run **on a different thread** than the code before it, and why shared state needs care.
+
+### Your project's primitives on the map
+
+| Code in Tool_Box | What it does to threads |
+|---|---|
+| `Task.Run(() => RunAsync(...))` (reconciler `StartAsync`) | **Creates no thread.** Queues work to the pool. (`new Thread(...)` is the only thing here that would create one.) |
+| `await _signals.Reader.WaitToReadAsync(ct)` | The loop **suspends**. While no reconcile is requested, the loop uses **zero** threads. |
+| `Channel<bool>` | An **async queue**: `RequestReconcile()` writes (any thread), the loop reads. Producer/consumer without busy-waiting. |
+| `SemaphoreSlim _lock` + `await _lock.WaitAsync()` (`ToolsetReconciler`) | An **async lock**: waiters suspend instead of blocking. Needed because you **can't `await` inside a C# `lock`**. |
+| `lock (_liveLock) { ... }` (also `ToolsetReconciler`) | A **blocking** lock, fine for tiny critical sections with no `await` inside. |
+| `Interlocked.Increment`, `Volatile.Read` (test fakes) | Safe updates to a shared int from several threads without a lock. |
+| `ConcurrentDictionary` (`ToolsetGate`) | A dictionary that many threads can read and write safely. |
+| `.ConfigureAwait(false)` (Core) | "When resuming, any pool thread is fine; don't try to return to a special context." Library-code best practice. |
+
+### Disposal and ownership: "every task you start, someone awaits"
+
+Look at how the reconciler service owns its background loop:
+
+```csharp
+_cts  = new CancellationTokenSource();                       // StartAsync: a way to say "stop"
+_loop = Task.Run(() => RunAsync(_cts.Token), ...);           //            keep the Task!
+
+await _cts.CancelAsync();                                    // StopAsync: ask it to stop
+await _loop.WaitAsync(cancellationToken);                    //            and wait until it HAS stopped
+
+public void Dispose() { _watcher?.Dispose(); _cts?.Dispose(); }   // release OS-backed resources
+```
+
+The pattern: **keep the Task you started, give it a cancellation token, cancel it and await it on shutdown, then dispose the token source.** A "fire-and-forget" `Task.Run` with no stored Task could still be running after the object is "stopped," and its exceptions would vanish. Things to `Dispose` are those that hold resources the GC doesn't manage promptly: timers, file watchers, sockets, file handles, `CancellationTokenSource` (which can own a timer).
+
+### A one-line mental map for any line of async code
+
+Ask three questions:
+1. **Which thread runs this line?** Before the first incomplete `await`: the caller's thread. After it: any pool thread.
+2. **Is anything blocked here?** Only if it's a sync wait (`.Result`, `.Wait()`, `Thread.Sleep`, `lock`, sync I/O).
+3. **What state is shared?** Any heap object reachable from two flows of execution, like the `CountingNotifier` touched by both the test thread and the loop. That needs `Interlocked`, a lock, or a concurrent collection.
+
+---
+
+## 6. Stack vs heap, using these tests
+
+### Your model, checked
+
+- ✅ Each thread has a **user-mode stack** and a **kernel-mode stack** (the kernel one is used while that thread runs inside a system call, e.g. during `write()` for `File.WriteAllText`).
+- ✅ All threads in a process share **one address space**, so **the heap is shared** by every thread.
+- ✅ The variable holds a **reference** (a pointer, managed by the GC) to the object on the heap.
+- ⚠️ **`new` doesn't always mean "heap" in C#.** It depends on the **type**, not on `new`:
+  - **class** (reference type) → always a heap object. `new CountingNotifier()`, `new ToolsetGate()`, `string[]`, strings, lambdas' closures.
+  - **struct** (value type) → stored **wherever its container is**: as a local variable, on the stack (or just in a CPU register); as a field of a class, **inside that heap object**. `TimeSpan`, `CancellationToken`, `int`, `bool`, `DateTime` are structs. `new CancellationTokenSource()` is a class, but the `CancellationToken` it hands out is a struct.
+
+### The shapes
+
+```c
+struct Process {
+    AddressSpace  memory;     // code, ONE managed (GC) heap, plus one stack region per thread
+    HandleTable   handles;    // files, sockets, timers... (Round 2)
+    Thread*       threads;
+};
+struct Thread {
+    void*  userStack;         // frames: locals, return addresses
+    void*  kernelStack;       // used only during system calls
+    Registers ctx;            // saved when the thread isn't running
+};
+// Every .NET heap object starts with a header:
+struct ObjectOnHeap {
+    ObjHeader    header;      // sync block index (used by lock), hash code
+    MethodTable* type;        // "what class am I": the vtable used for interface calls
+    /* then the fields */
+};
+```
+
+So a `CountingNotifier` on the heap looks like:
+
+```c
+struct CountingNotifier_onHeap {
+    ObjHeader    header;
+    MethodTable* type;   // → CountingNotifier's table: NotifyAsync points to the FAKE's code
+    int          _count; // a value type, stored INSIDE the object
+};
+```
+
+### Walking `MakeRig` and a test through memory
+
+```csharp
+var n   = new CountingNotifier();                // n: 8-byte reference → heap object
+var rig = MakeRig(n, File_(voxel: false));
+//   File_(...) builds a string           → heap
+//   string[] known = [...]               → heap array of 3 references to strings
+//   new ToolsetGate()                    → heap (and its ConcurrentDictionary → heap)
+//   new ToolsetReconcilerService(..., TimeSpan.FromMilliseconds(300), watchFile: false)
+//        TimeSpan, bool                  → value types copied INTO the service's fields: _debounce, _watchFile
+//   new Rig(service, gate, clock)        → heap record holding 3 references
+```
+
+```
+ TEST THREAD STACK                  SHARED HEAP                                   LOOP THREAD STACK (a pool thread)
+ ┌───────────────┐                 ┌───────────────────────────────┐              ┌──────────────────────────┐
+ │ (see below)   │──── n ─────────▶│ CountingNotifier { _count: 1 }│◀── _notifier─│ MoveNext() of RunAsync   │
+ │               │──── rig ──┐     └───────────────────────────────┘     │        │ ReconcileOnceAsync frame │
+ └───────────────┘           ▼                                           │        │   before (ref) ──────────┼─▶ string[] snapshot
+                         ┌───────────────────────────────────────┐       │        └──────────────────────────┘
+                         │ Rig { Service, Gate, Clock }          │       │
+                         └──┬──────────────┬─────────────────────┘       │
+                            ▼              ▼                             │
+              ToolsetReconcilerService {   ToolsetGate { _open → ConcurrentDictionary } ◀── also used by the loop
+                _notifier ───────────────────────────────────────────────┘
+                _debounce: 00:00:00.3 (struct, inline)
+                _signals → Channel, _loop → Task, _cts → CancellationTokenSource }
+```
+
+**The test thread and the loop thread each have their own stack, but they reach the same heap objects.** That's why `CountingNotifier` uses `Interlocked.Increment` and `Volatile.Read`. Without them, the loop's write to `_count` could sit in a CPU cache or register where the test thread never sees it, or two increments could collide.
+
+### The twist that connects to Q5: async locals live on the heap
+
+The test methods are `async`. Look again at what the compiler does: **locals that live across an `await` become fields of the state machine**. When the method first suspends, that state machine is moved to the heap. So in
+
+```csharp
+var n = new CountingNotifier();
+var rig = MakeRig(n, ...);
+await rig.Service.StartAsync(default);   // n and rig are used after this await
+```
+
+`n` and `rig` **aren't on the test thread's stack at all** once the method suspends. They're fields of a heap-allocated state machine, because the method's stack frame is gone while it's suspended. The same happens to `RunAsync`'s `ct` in the loop.
+
+Likewise, the lambda `() => n.Count == 1` passed to `Eventually` **captures** `n`. The compiler creates a small heap object (a "closure" or "display class") holding a reference to `n`, plus a delegate pointing at the lambda's code.
+
+### Do fakes change where things live?
+
+**Mostly no.** A real notifier and a fake notifier are both ordinary heap objects. The service holds an `IToolListChangedNotifier` reference, and calling `NotifyAsync` goes through the object's `MethodTable` (vtable) to whichever code that type provides. **Faking changes which code the pointer leads to, not where memory lives.** That's dependency inversion at the machine level.
+
+**Where faking *does* change things is when the real object stands for something *outside* the process:**
+
+| Real thing | Lives where | Its fake | Lives where | What the fake hides |
+|---|---|---|---|---|
+| `desired-state.json` (kept real here) | Kernel page cache / disk, **shared with every process**, reached through handles | An in-memory file system | Your heap, **private** | OS file-locking rules: exactly the Windows race from Round 5 |
+| `TimeProvider.System` timers | Runtime timer queue, fired by a background thread | `ManualClock`'s `List<FakeTimer>` | Your heap; fires only when the test calls `Advance` | Real timing, and therefore flakiness |
+| stdin/stdout (kernel pipes, file descriptors 0/1) | Kernel buffers, between processes | `System.IO.Pipelines.Pipe` (Q4) | Your heap, inside one process | Process boundaries, OS pipe buffering |
+| Real Voxel lifecycle (opens a socket) | Kernel socket table (Round 2) | `FakeLifecycle` | Your heap | Port conflicts, binding rules |
+
+That's the deep connection: **a fake moves a resource from kernel space (shared, OS-governed) into your heap (private, fully controlled)**. That makes a test fast and deterministic, and **blind to OS behaviour**. Which is exactly why `ReconcileNotificationTests` keeps the **file real**, and why the Windows CI leg found a bug that no fake could have found.
+
+(One more difference, for later: mocking *libraries* like Moq don't use hand-written classes. They **generate a class at runtime** with `Reflection.Emit`: new code in memory, plus interceptor objects that record calls. Your repo writes its fakes by hand, which is simpler to read and debug.)
+
+
+---
+
+# Answers — Round 7
+
+## 1. What a number like `46345043480` is: workflows, runs, attempts, jobs
+
+> *Your question, summarised:* When I run `gh run rerun 46345043480`, is that number one event from the past, or a persistent identifier of something? What does it actually refer to?
+
+It's a **persistent identifier of one workflow run**. A run is a record GitHub keeps, not a moment in time. **Re-running doesn't create a new run; it adds another *attempt* to the same run.** Four levels nest inside each other:
+
+```
+Workflow                        // the recipe: .github/workflows/ci.yml
+{
+    name:      "CI"
+    triggers:  [push, pull_request]
+    jobs:      [build-and-test, cross-platform, e2e, docker]
+}
+
+WorkflowRun                     // ONE use of the recipe, created by ONE event
+{
+    id:        46345043480      // global ID: what `gh run view` / `gh run rerun` take
+    number:    121              // "CI #121": a per-workflow counter, for humans
+    workflow:  → Workflow "CI"
+    event:     push             // what created it (here: the merge of #128 into next)
+    branch:    next
+    commit:    fe2aaef          // FIXED for the life of the run
+    attempts:  [Attempt 1, Attempt 2, Attempt 3]
+}
+
+Attempt                         // one execution of that run
+{
+    number:    1                // `gh run view 46345043480 --attempt 1`
+    result:    failure          // later attempts can differ: same code, different timing
+    jobs:      [Job, Job, Job, Job, Job]
+}
+
+Job                             // one fresh virtual machine doing one job
+{
+    id:        141605262902     // its own ID, for one job's logs
+    name:      "cross-platform (windows-latest)"
+    runner:    windows-latest
+    steps:     [Set up job, checkout, Setup .NET, Restore, Build, Test, ...]
+}
+```
+
+### What each command does, in these terms
+
+| You did | What happened |
+|---|---|
+| Merged #128 into `next` (a push) | GitHub **created** run `46345043480`, pinned to commit `fe2aaef`, and ran **attempt 1** |
+| `gh run rerun 46345043480` | **Added attempt 2** to the same run: same commit, same `ci.yml`, **new machines** |
+| `gh run list` | Shows each run's **latest** attempt, which is why it showed ✓ after a red attempt 1 |
+| `gh run view 46345043480 --attempt 1 --log-failed` | Looked back at the **first** attempt's failure, which GitHub keeps |
+| `gh run rerun 46223093359` | Re-ran an **older** run, pinned to the commit **before** the fix, so it could tell you nothing about the fix |
+
+### Why this is the right tool for flaky tests
+
+A re-run keeps **everything** fixed (code, workflow, inputs) **except timing and the machine**. So:
+- **Red, then green on re-run → flaky**: the code didn't change, so the difference is timing. That's how Round 5's race showed up.
+- **Red on every attempt → deterministic**: a real, reproducible failure.
+
+And **a new push always creates a new run** with a new ID. That's why testing a *fix* means looking at the run for the fix's commit, not re-running an older one.
