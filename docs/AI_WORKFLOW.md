@@ -80,7 +80,7 @@ This is **enforced by GitHub, not by convention**: the `next-gate` ruleset requi
 - **One PR per run.** The push helper lets a run push one branch, and Phase 1 sizing is one PR per issue. An epic's steps are separate issues or separate `APPROVED` comments, one run each.
 - **Single-flight:** `claude.yml` uses one repo-wide concurrency group, so one run is active at a time. A group keeps one running and one pending run, so wait for a run to finish before triggering the next, or the older pending one is cancelled.
 - **Kill switch:** the label `claude:paused` pauses one issue; the repo variable `CLAUDE_PAUSED=true` pauses everything. Both are enforced in the workflow `if:`, not just in the prompt. Runs are also capped by `--max-turns` and `timeout-minutes`.
-- **Never open a new PR while `next` is red.** If an agent merge turns `next` red, it fixes or reverts in the same run.
+- **Never open a new PR while `next` is red.** If an agent merge turns `next` red, it fixes or reverts in the same run. Two refinements (found in #126, where the rule blocked the PR that fixed the red): (a) *red* means a **required** check (`build-and-test`, `docker`) failed on `next`; advisory checks (cross-platform, e2e) don't count. (b) A PR whose stated purpose is to fix the current red is allowed, and must say so in its body: `Fixes red next: run <id>`.
 - **Conflicts:** the agent merges `origin/next` into its branch and pushes. A high-risk or non-mechanical conflict goes to `needs-timothy`.
 - **Step N+1 branches from `next`** after step N merged, never from step N's branch.
 

@@ -50,7 +50,7 @@ Timothy Grant's MCP server platform, built to learn what a software engineer at 
 **After approval, do the approved step end to end, without further clicks from Timothy:** implement, push, open the PR into `next` (`gh pr create --base next`), then enable auto-merge, then stop.
 - Auto-merge is only ever `gh pr merge --auto --squash <n>`, only when the PR base is `next`. Never merge immediately, never use `--admin`, never enable it on a PR whose base isn't `next`.
 - If CI fails on your PR, fix it and push. If your merge turned `next` red, fix or revert it in the same run.
-- **Never open a new PR while `next` is red** (`gh run list --branch next --limit 1 --json conclusion`).
+- **Never open a new PR while `next` is red** (`gh run list --branch next --limit 1 --json conclusion`), with two refinements. (a) *Red* means a **required** check (`build-and-test`, `docker`) failed on `next`; advisory checks (cross-platform, e2e) failing do not count. Check with `gh run view <id> --json jobs`. (b) A PR whose stated purpose is to fix the current red on `next` is allowed, and must say so in its body: `Fixes red next: run <id>`.
 - If a PR conflicts with `next`, `git merge origin/next` into your branch and push (CI re-runs). If the conflict touches a high-risk file or the resolution isn't mechanical, `needs-timothy`.
 - A step N+1 branches from `next` after step N has merged, never from step N's branch.
 
