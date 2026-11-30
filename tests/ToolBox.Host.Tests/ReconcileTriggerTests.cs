@@ -114,11 +114,11 @@ public sealed class ReconcileTriggerTests : IDisposable
         Assert.False(rig.Gate.IsOn("voxel"));
 
         // Three edits inside one debounce window; the last one (on) must win with a single Start.
-        File.WriteAllText(FilePath, VoxelFile(on: true));
+        DesiredFileWriter.WriteAtomic(FilePath, VoxelFile(on: true));
         rig.Service.NotifyDesiredStateChanged();
-        File.WriteAllText(FilePath, VoxelFile(on: false));
+        DesiredFileWriter.WriteAtomic(FilePath, VoxelFile(on: false));
         rig.Service.NotifyDesiredStateChanged();
-        File.WriteAllText(FilePath, VoxelFile(on: true));
+        DesiredFileWriter.WriteAtomic(FilePath, VoxelFile(on: true));
         rig.Service.NotifyDesiredStateChanged();
 
         await Eventually(() => rig.Clock.PendingTimers == 1);
@@ -139,7 +139,7 @@ public sealed class ReconcileTriggerTests : IDisposable
         var rig = MakeRig(initialFile: VoxelFile(on: false));
         await rig.Service.StartAsync(default);
 
-        File.WriteAllText(FilePath, VoxelFile(on: true));
+        DesiredFileWriter.WriteAtomic(FilePath, VoxelFile(on: true));
         ((IToolsetReconciler)rig.Service).RequestReconcile();
 
         await Eventually(() => rig.Gate.IsOn("voxel"));
@@ -156,12 +156,12 @@ public sealed class ReconcileTriggerTests : IDisposable
         Assert.False(Desired());
 
         // Run 1: the file says on. Seeing the loop re-read it (Desired flips) proves the run happened.
-        File.WriteAllText(FilePath, VoxelFile(on: true));
+        DesiredFileWriter.WriteAtomic(FilePath, VoxelFile(on: true));
         ((IToolsetReconciler)rig.Service).RequestReconcile();
         await Eventually(Desired);
 
         // Run 2: back to off. The loop is serial, so once this flip is visible run 1 has fully finished.
-        File.WriteAllText(FilePath, VoxelFile(on: false));
+        DesiredFileWriter.WriteAtomic(FilePath, VoxelFile(on: false));
         ((IToolsetReconciler)rig.Service).RequestReconcile();
         await Eventually(() => !Desired());
 
@@ -187,7 +187,7 @@ public sealed class ReconcileTriggerTests : IDisposable
         Assert.Equal(0, rig.Voxel.Stops);
 
         // Fixing the file clears the report.
-        File.WriteAllText(FilePath, VoxelFile(on: true));
+        DesiredFileWriter.WriteAtomic(FilePath, VoxelFile(on: true));
         ((IToolsetReconciler)rig.Service).RequestReconcile();
         await Eventually(() => !rig.Registry.Snapshot().ContainsKey("desiredState"));
         await rig.Service.StopAsync(default);
@@ -198,7 +198,7 @@ public sealed class ReconcileTriggerTests : IDisposable
     [Fact]
     public async Task LiveReconcile_FileEditChangesToolsList()
     {
-        File.WriteAllText(FilePath, VoxelFile(on: true));
+        DesiredFileWriter.WriteAtomic(FilePath, VoxelFile(on: true));
         await using var app = ToolBoxHttpApp.Build([], overrideUrl: "http://127.0.0.1:0",
             settings: new Dictionary<string, string?> { ["Desired:Path"] = FilePath, ["Ports:Viewer:Port"] = "0" });
         await app.StartAsync();
