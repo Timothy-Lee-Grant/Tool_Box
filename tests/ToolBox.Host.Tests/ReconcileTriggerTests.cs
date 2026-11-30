@@ -213,9 +213,7 @@ public sealed class ReconcileTriggerTests : IDisposable
         Assert.Contains("place_block", await ToolNames());
 
         // Atomic-style save: write a temp file, then rename over the target.
-        var tmp = Path.Combine(_dir, ".tmp-desired");
-        File.WriteAllText(tmp, VoxelFile(on: false));
-        File.Move(tmp, FilePath, overwrite: true);
+        DesiredFileWriter.WriteAtomic(FilePath, VoxelFile(on: false));
 
         // Deliberate exception to the fake-clock rule: this test exercises the real FileSystemWatcher,
         // the real debounce and the real clock. The loop exits at the first success; the deadline only
