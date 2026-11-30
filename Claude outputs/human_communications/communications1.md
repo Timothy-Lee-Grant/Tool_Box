@@ -1539,3 +1539,67 @@ Likewise, the lambda `() => n.Count == 1` passed to `Eventually` **captures** `n
 That's the deep connection: **a fake moves a resource from kernel space (shared, OS-governed) into your heap (private, fully controlled)**. That makes a test fast and deterministic, and **blind to OS behaviour**. Which is exactly why `ReconcileNotificationTests` keeps the **file real**, and why the Windows CI leg found a bug that no fake could have found.
 
 (One more difference, for later: mocking *libraries* like Moq don't use hand-written classes. They **generate a class at runtime** with `Reflection.Emit`: new code in memory, plus interceptor objects that record calls. Your repo writes its fakes by hand, which is simpler to read and debug.)
+
+
+---
+
+# Answers — Round 7
+
+## 1. What a number like `46345043480` is: workflows, runs, attempts, jobs
+
+> *Your question, summarised:* When I run `gh run rerun 46345043480`, is that number one event from the past, or a persistent identifier of something? What does it actually refer to?
+
+It's a **persistent identifier of one workflow run**. A run is a record GitHub keeps, not a moment in time. **Re-running doesn't create a new run; it adds another *attempt* to the same run.** Four levels nest inside each other:
+
+```
+Workflow                        // the recipe: .github/workflows/ci.yml
+{
+    name:      "CI"
+    triggers:  [push, pull_request]
+    jobs:      [build-and-test, cross-platform, e2e, docker]
+}
+
+WorkflowRun                     // ONE use of the recipe, created by ONE event
+{
+    id:        46345043480      // global ID: what `gh run view` / `gh run rerun` take
+    number:    121              // "CI #121": a per-workflow counter, for humans
+    workflow:  → Workflow "CI"
+    event:     push             // what created it (here: the merge of #128 into next)
+    branch:    next
+    commit:    fe2aaef          // FIXED for the life of the run
+    attempts:  [Attempt 1, Attempt 2, Attempt 3]
+}
+
+Attempt                         // one execution of that run
+{
+    number:    1                // `gh run view 46345043480 --attempt 1`
+    result:    failure          // later attempts can differ: same code, different timing
+    jobs:      [Job, Job, Job, Job, Job]
+}
+
+Job                             // one fresh virtual machine doing one job
+{
+    id:        141605262902     // its own ID, for one job's logs
+    name:      "cross-platform (windows-latest)"
+    runner:    windows-latest
+    steps:     [Set up job, checkout, Setup .NET, Restore, Build, Test, ...]
+}
+```
+
+### What each command does, in these terms
+
+| You did | What happened |
+|---|---|
+| Merged #128 into `next` (a push) | GitHub **created** run `46345043480`, pinned to commit `fe2aaef`, and ran **attempt 1** |
+| `gh run rerun 46345043480` | **Added attempt 2** to the same run: same commit, same `ci.yml`, **new machines** |
+| `gh run list` | Shows each run's **latest** attempt, which is why it showed ✓ after a red attempt 1 |
+| `gh run view 46345043480 --attempt 1 --log-failed` | Looked back at the **first** attempt's failure, which GitHub keeps |
+| `gh run rerun 46223093359` | Re-ran an **older** run, pinned to the commit **before** the fix, so it could tell you nothing about the fix |
+
+### Why this is the right tool for flaky tests
+
+A re-run keeps **everything** fixed (code, workflow, inputs) **except timing and the machine**. So:
+- **Red, then green on re-run → flaky**: the code didn't change, so the difference is timing. That's how Round 5's race showed up.
+- **Red on every attempt → deterministic**: a real, reproducible failure.
+
+And **a new push always creates a new run** with a new ID. That's why testing a *fix* means looking at the run for the fix's commit, not re-running an older one.
