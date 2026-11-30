@@ -13,6 +13,17 @@ internal static class DesiredFileWriter
         Directory.CreateDirectory(dir);
         var tmp = Path.Combine(dir, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
         File.WriteAllText(tmp, text);
-        File.Move(tmp, path, overwrite: true);
+        // Same bounded retry as DesiredStateStore.Save: on Windows, renaming over a file that the host's watcher
+        // is reading can fail with IOException or UnauthorizedAccessException for a few milliseconds.
+        try
+        {
+            ToolBox.Core.Desired.DesiredStateStore.MoveWithRetry(
+                tmp, path, (from, to) => File.Move(from, to, overwrite: true), Thread.Sleep);
+        }
+        catch
+        {
+            try { File.Delete(tmp); } catch (Exception) { /* best effort */ }
+            throw;
+        }
     }
 }

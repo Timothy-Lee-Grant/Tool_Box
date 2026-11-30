@@ -419,7 +419,7 @@ public sealed class AdminToolsetTests : IDisposable
         await Eventually(async () => await ActualAsync("voxel") == "on");
 
         Directory.CreateDirectory(Path.GetDirectoryName(DesiredPath)!);
-        File.WriteAllText(DesiredPath, """{"schemaVersion":1,"toolsets":{"voxel":{"enabled":false}}}""");
+        DesiredFileWriter.WriteAtomic(DesiredPath, """{"schemaVersion":1,"toolsets":{"voxel":{"enabled":false}}}""");
 
         var response = await SendAsync(HttpMethod.Post, "/reconcile");
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);

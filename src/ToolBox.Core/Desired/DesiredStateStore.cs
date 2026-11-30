@@ -217,18 +217,24 @@ public sealed class DesiredStateStore
     private static bool IsTransientMoveError(Exception ex) =>
         ex is IOException || (ex is UnauthorizedAccessException && OperatingSystem.IsWindows());
 
-    private void MoveWithRetry(string tmp)
+    private void MoveWithRetry(string tmp) => MoveWithRetry(tmp, Path, _move, _delay);
+
+    /// <summary>
+    /// The shared retry policy (8 attempts, 25 ms apart). Internal so the Host tests' atomic file writer uses the
+    /// exact production policy instead of a copy.
+    /// </summary>
+    internal static void MoveWithRetry(string from, string to, Action<string, string> move, Action<TimeSpan> delay)
     {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                _move(tmp, Path);
+                move(from, to);
                 return;
             }
             catch (Exception ex) when (attempt < MoveAttempts && IsTransientMoveError(ex))
             {
-                _delay(TimeSpan.FromMilliseconds(25));
+                delay(TimeSpan.FromMilliseconds(25));
             }
         }
     }
