@@ -63,6 +63,24 @@ flowchart TD
   Host --> Embedded["ToolBox.Embedded"] --> Core
 ```
 
+`ToolBox.Desktop` (Avalonia 12.2.0 GUI shell, ADR-026) is a separate executable. It references `ToolBox.Core` only, never Host or a toolset; the Layer 0 test in `tests/ToolBox.Desktop.Tests` enforces that. It is empty for now (one window, one compiled binding); later S2 issues add the host connection, tray and pages. Its test project is the one xunit.v3 project (Avalonia.Headless.XUnit needs v3), using the headless platform with no renderer.
+
+```mermaid
+flowchart LR
+  subgraph Before
+    H1[ToolBox.Host] --> C1[ToolBox.Core]
+    T1[Toolsets] --> C1
+  end
+  subgraph After
+    H2[ToolBox.Host] --> C2[ToolBox.Core]
+    T2[Toolsets] --> C2
+    D[ToolBox.Desktop - new] --> C2
+    DT[ToolBox.Desktop.Tests - new] --> D
+    DT -. Layer 0 test forbids .-> H2
+    DT -. Layer 0 test forbids .-> T2
+  end
+```
+
 `ToolBox.Core/Instance` holds the single-instance lock (`InstanceLock`), the discovery file (`HostInfoFile`, `host.json`) and `HostProbe`; the Host's `BackgroundMode` ties them to startup (ADR-024).
 
 `tests/ToolBox.E2E.Tests` is a black-box test project (#113): it builds the Host but does not reference its assembly, then launches `ToolBox.Host.dll --mode background` as a child process (temp instance dir, all ports `0`, a scrubbed `TOOLBOX_*` environment) and drives it only through `host.json`, the token file, HTTP, a real MCP client and the exit code. Its tests carry `[Trait("Category", "E2E")]` and run only with `TOOLBOX_E2E=1`, so a plain `dotnet test` lists them as skipped. Run them with `TOOLBOX_E2E=1 dotnet test tests/ToolBox.E2E.Tests --configuration Release`.

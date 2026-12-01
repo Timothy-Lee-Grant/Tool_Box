@@ -15,6 +15,9 @@
     <Version>1.2.0</Version>
     <!-- Professional-base rule: a warning is a bug we haven't admitted to yet -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Avalonia packages must stay in lockstep, so the version lives here once and both
+         Desktop csproj files use $(AvaloniaVersion) (ADR-026). -->
+    <AvaloniaVersion>12.2.0</AvaloniaVersion>
   </PropertyGroup>
 
 </Project>
