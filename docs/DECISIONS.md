@@ -235,3 +235,16 @@ Append-only. Each record: context → decision → consequences. Reversing a dec
 - **`/health` version must equal `<Version>` in `Directory.Build.props`** (compared as four-part versions, since the host reports the assembly version `1.2.0.0`).
 
 **Consequences:** `.github/workflows/ci.yml` needs a hand edit (filter plus an `e2e` job); until then the tests show as skipped in CI. The project path is in CODEOWNERS because it tests guards and the admin plane. Adding an E2E test means adding `[Trait]` plus `[E2EFact]`, nothing else.
+
+## ADR-026 — Desktop GUI: Avalonia 12.2.0, Core-only reference, headless xunit.v3 tests (2026-12-01)
+
+**Context:** Epic #23 (S2) needs a desktop GUI and tray that talks to the background host (ADR-024). S2-A (#133) creates the shell every later S2 issue builds on.
+**Decision:**
+- **Avalonia is the GUI technology**, plain `net10.0` (no per-OS target), so one CI matrix builds and tests it everywhere. Project: `src/ToolBox.Desktop` (WinExe).
+- **Version 12.2.0**, the latest stable 12.x on NuGet when this was written, pinned once as `<AvaloniaVersion>` in the root `Directory.Build.props` and used by both Desktop csproj files, so the Avalonia packages cannot drift apart. Central package management (`Directory.Packages.props`) was considered and left out of scope. **Compiled bindings stay on** (the Avalonia 12 default, also set explicitly); XAML needs `x:DataType`.
+- **Desktop references `ToolBox.Core` only** (ADR-003). Never Host, never a toolset; it will reach the host over HTTP like any other client. A Layer 0 test (`ArchitectureTests`) enforces it two ways: the compiled assembly's referenced assemblies, and the csproj `ProjectReference` items (the compiler drops unused references, so reflection alone would miss them). Rule: any `ToolBox.*` assembly except `ToolBox.Core` and `ToolBox.Desktop` is forbidden, so future toolsets are covered with no list to maintain. Its CODEOWNERS entry is added because it guards a boundary.
+- **Headless testing with `Avalonia.Headless.XUnit`, no renderer** (`UseHeadlessDrawing`): opens windows and checks the visual tree and bindings with no display server, so Linux CI needs no Xvfb. Screenshot tests are a later switch-on.
+- **`ToolBox.Desktop.Tests` uses xunit.v3 (3.2.2)**; every other test project stays on xunit 2.9.3. Avalonia.Headless.XUnit 12.x depends on `xunit.v3.extensibility.core`, with no v2 line. A v3 test project is an `Exe` and carries its own runner. The split is temporary: backlog issue #142 migrates the rest.
+- **Not decided here:** whether the GUI polls the host while hidden (decided in the tray/status issues).
+
+**Consequences:** two xUnit generations coexist until #142. A v3 project that discovers zero tests still passes, so CI logs must show `Total` greater than 0 for Desktop.Tests. Docker is unaffected: the image restores and publishes `ToolBox.Host` only.
