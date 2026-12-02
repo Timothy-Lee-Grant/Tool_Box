@@ -63,7 +63,18 @@ flowchart TD
   Host --> Embedded["ToolBox.Embedded"] --> Core
 ```
 
-`ToolBox.Desktop` (Avalonia 12.2.0 GUI shell, ADR-026) is a separate executable. It references `ToolBox.Core` only, never Host or a toolset; the Layer 0 test in `tests/ToolBox.Desktop.Tests` enforces that. It holds the host connection layer (#135, ADR-027) in `Connection/`, with no Avalonia types: `HostLocator` reads `host.json`, accepts only loopback URLs (`LoopbackUrl`) and verifies with `HostProbe`; `AdminClient` (behind `IAdminClient`) calls the admin API with a per-request Bearer token and returns result values (`AdminAccepted`, `AdminConflict`, `AdminProblem`, `AdminUnreachable`, ...) instead of throwing. The window is still empty (one compiled binding); later S2 issues add the tray and pages.
+`ToolBox.Desktop` (Avalonia 12.2.0 GUI shell, ADR-026) is a separate executable. It references `ToolBox.Core` only, never Host or a toolset; the Layer 0 test in `tests/ToolBox.Desktop.Tests` enforces that. It holds the host connection layer (#135, ADR-027) in `Connection/`, with no Avalonia types: `HostLocator` reads `host.json`, accepts only loopback URLs (`LoopbackUrl`) and verifies with `HostProbe`; `AdminClient` (behind `IAdminClient`) calls the admin API with a per-request Bearer token and returns result values (`AdminAccepted`, `AdminConflict`, `AdminProblem`, `AdminUnreachable`, ...) instead of throwing. The window shows the **home page** (#136, ADR-028): `HomeViewModel` polls `GET /status` every 2 s only while the window is visible, through `IHostConnection` (locates the host each tick, reuses one `AdminClient`), and renders a connection banner plus one `ToolsetRowViewModel` per toolset. Toggles send an intent and show `starting`/`stopping` until a poll confirms; polls never overlap. Later S2 issues add the tray and more pages.
+
+```mermaid
+flowchart LR
+  W[MainWindow<br/>visible / minimised] -->|SetVisible| H[HomeViewModel]
+  H -->|tick 2 s| C[IHostConnection]
+  C --> L[HostLocator<br/>host.json] 
+  C --> A[AdminClient]
+  A -->|GET /status, PUT enabled| API[(Admin API)]
+  H --> R[ToolsetRowViewModel x N]
+  R --> V[HomeView]
+```
 
 ```mermaid
 flowchart LR

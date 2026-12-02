@@ -1,12 +1,15 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using ToolBox.Desktop.Home;
 
 namespace ToolBox.Desktop;
 
-/// <summary>View-model for the empty shell window. Later issues add real state.</summary>
-public sealed class MainWindowViewModel : INotifyPropertyChanged
+/// <summary>View-model for the main window; later issues add navigation between pages.</summary>
+public sealed class MainWindowViewModel(HomeViewModel home) : INotifyPropertyChanged
 {
     private string _title = "Tool_Box";
+
+    public HomeViewModel Home { get; } = home;
 
     public string Title
     {

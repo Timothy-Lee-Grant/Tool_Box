@@ -260,3 +260,17 @@ Append-only. Each record: context → decision → consequences. Reversing a dec
 - **Known limitation:** the locator uses `InstanceLock.DefaultDirectory()` and `AdminTokenStore.DefaultPath()`; a host started with a non-default `Instance:Dir` or `Admin:TokenPath` is not found until a GUI setting exists.
 
 **Consequences:** `src/ToolBox.Desktop/Connection/` and its tests are in CODEOWNERS (they read the admin token). `Desktop.Tests` references the Host project with `ReferenceOutputAssembly="false"` (never `ToolBox.Desktop`) and carries copies of `HostProcess` and `E2EFact` until #142 removes the v2/v3 split. CI's `e2e` job must run `--filter "Category=E2E"` across the solution to include them.
+
+## ADR-028 — Desktop home page: poll `/status` every 2 s while visible, never overlap, never optimistic (2026-12-02)
+
+**Context:** S2-D (#136) is the first page that shows live state. ADR-026 left "does the GUI poll while hidden" open. Writes to the admin API are intents (ADR-020), so the GUI must not claim a toolset changed before the host says so.
+**Decision:**
+- **One call, `GET /status`,** every 2 s, flat (no back-off). It carries name, description and `Actual` for every toolset, so it feeds the banner and the rows. `HostLocator` runs on every tick, so a host that starts later flips the banner without restarting the GUI (`IHostConnection` is the seam; the real one reuses one `AdminClient` while the admin URL is unchanged).
+- **Polls only while the window is visible:** shown and not minimised. Occlusion by other windows is not detected (it differs per OS). Showing polls at once; hiding cancels the timer and any in-flight poll. This closes the open point in ADR-026. Tray polling belongs to the tray issue.
+- **Polls never overlap:** a tick that finds a poll in flight is skipped, not queued. The one exception is the extra poll after a toggle, which is queued once.
+- **The host's `Actual` is the source of truth** (`off`, `starting`, `on`, `stopping`, `failed`; `DesiredRosterSource.Describe`) and an unknown value is shown as raw text. The GUI adds only a *pending* state (`starting`/`stopping`) between a click and the poll that confirms it: the switch is disabled while pending, one immediate poll follows the 202, and pending clears when `Actual` reaches the requested value, or `failed` after the state was seen to move, or after a 10 s timeout (the row then shows what the host says plus a note). A 409 is no pending state; the next poll re-syncs.
+- **Unreachable host: dim, don't clear.** Rows stay (dimmed, not toggleable) and only the banner changes. Banner states: connected, not running, can't read token (path only), token refused (401 twice), unreachable.
+- **Time and threading are injected** (`TimeProvider`, a UI-post callback) so layer-1 tests use `FakeTimeProvider` (`Microsoft.Extensions.TimeProvider.Testing`) and no UI timer.
+- **Headless tests now use the Skia renderer** (`UseSkia()`, `UseHeadlessDrawing = false`) so `CaptureRenderedFrame()` can write a screenshot; windows still open with no display server.
+
+**Consequences:** `Desktop.Tests` gains two package references (`Avalonia.Skia` arrives transitively; the Testing package is explicit). Rows are matched by id and updated in place, so switches are not re-created per poll. A host started with a non-default `Instance:Dir` is still not found (ADR-027).
