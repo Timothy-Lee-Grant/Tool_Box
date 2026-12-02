@@ -73,7 +73,7 @@ internal static class ToolBoxServerComposition
             TimeProvider.System));
 
         // Re-reads desired state on every trigger (#32 step 7), reusing #31's store and resolution.
-        services.AddSingleton(new DesiredRosterSource(store, configuration, knownIds, registry, resolution));
+        services.AddSingleton(new DesiredRosterSource(store, configuration, catalog.Entries, registry, resolution));
         services.TryAddSingleton(TimeProvider.System);
 
         // Resolves ServerInfoProvider at startup so its uptime clock starts with the host, not with

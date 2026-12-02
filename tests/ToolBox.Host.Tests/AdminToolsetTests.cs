@@ -127,6 +127,33 @@ public sealed class AdminToolsetTests : IDisposable
     }
 
     [Fact]
+    public async Task Every_toolset_view_carries_id_name_and_description_from_the_catalog()
+    {
+        // voxel is switched off in the desired state, so a disabled toolset is covered too.
+        await StartAsync("""{"schemaVersion":1,"toolsets":{"voxel":{"enabled":false}}}""");
+        var list = (await JsonAsync(await SendAsync(HttpMethod.Get, "/toolsets")))["toolsets"]!.AsObject();
+        var status = (await JsonAsync(await SendAsync(HttpMethod.Get, "/status")))["toolsets"]!.AsObject();
+        Assert.NotEmpty(list);
+        foreach (var (key, view) in list)
+        {
+            Assert.Equal(key, (string)view!["id"]!);
+            Assert.False(string.IsNullOrWhiteSpace((string)view["name"]!));
+            Assert.False(string.IsNullOrWhiteSpace((string)view["description"]!));
+            Assert.Equal((string)view["name"]!, (string)status[key]!["name"]!);
+        }
+
+        var one = await JsonAsync(await SendAsync(HttpMethod.Get, "/toolsets/VOXEL"));
+        Assert.Equal("voxel", (string)one["id"]!);
+        Assert.False((bool)one["desired"]!);
+        Assert.False(string.IsNullOrWhiteSpace((string)one["name"]!));
+
+        var put = await PutEnabled("voxel", """{"enabled":true}""");
+        var toolset = (await JsonAsync(put))["toolset"]!;
+        Assert.Equal("voxel", (string)toolset["id"]!);
+        Assert.False(string.IsNullOrWhiteSpace((string)toolset["description"]!));
+    }
+
+    [Fact]
     public async Task Unknown_toolset_is_404_problem_json_with_a_stable_code()
     {
         await StartAsync();

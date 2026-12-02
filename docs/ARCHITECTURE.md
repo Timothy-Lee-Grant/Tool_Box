@@ -211,7 +211,7 @@ Per request, in order:
 | `POST /api/v1/shutdown` | 202, then a graceful stop of the whole host (toolsets stopped through their persist hooks) |
 | `GET /api/v1/health` | `{version, uptime}` |
 | `GET /api/v1/status` | `status`, `version`, `uptime`, `components`, `desiredState {status, path, reason}`, and a `toolsets` map |
-| `GET /api/v1/toolsets`, `GET /api/v1/toolsets/{id}` | Per toolset: `desired`, `effective`, `actual` (`off`, `starting`, `on`, `stopping`, `failed`), `reason`, `pinnedBy`, `settings` (the last three omitted when null) |
+| `GET /api/v1/toolsets`, `GET /api/v1/toolsets/{id}` | Per toolset: `desired`, `effective`, `actual` (`off`, `starting`, `on`, `stopping`, `failed`), `reason`, `pinnedBy`, `settings` (the last three omitted when null), then `id`, `name`, `description` (always present; #134). The metadata comes from `ToolsetCatalog`, the registry of what exists, which holds Id + Name + Description together; `/health` does not carry it. The PUT responses' `toolset` object has the same shape |
 | `PUT /api/v1/toolsets/{id}/enabled` | Body `{"enabled": bool}`; 202; 409 `pinned-by-env` when `TOOLBOX_TOOLSETS` pins it |
 | `PUT /api/v1/toolsets/{id}/settings` | Body is a JSON object that replaces the toolset's settings; 202; allowed on a pinned toolset |
 | `POST /api/v1/reconcile` | Requests a reconcile; no write; 202 |

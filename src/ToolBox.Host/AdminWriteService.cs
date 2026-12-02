@@ -116,7 +116,7 @@ internal sealed class AdminWriteService
                 saved = true,
                 reconcile = "requested",
                 backupPath,
-                toolset = DesiredRosterSource.Describe(resolution, _board, canonicalId),
+                toolset = _roster.Describe(resolution, _board, canonicalId),
             }, statusCode: StatusCodes.Status202Accepted);
         }
         finally
