@@ -15,8 +15,9 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var home = new HomeViewModel(new HostConnection(), TimeProvider.System, a => Dispatcher.UIThread.Post(a), HostLauncher.CreateDefault());
-            desktop.MainWindow = new MainWindow { DataContext = new MainWindowViewModel(home) };
+            var connection = new HostConnection();
+            var home = new HomeViewModel(connection, TimeProvider.System, a => Dispatcher.UIThread.Post(a), HostLauncher.CreateDefault());
+            desktop.MainWindow = new MainWindow { DataContext = new MainWindowViewModel(home, connection, TimeProvider.System) };
         }
 
         base.OnFrameworkInitializationCompleted();
