@@ -248,3 +248,15 @@ Append-only. Each record: context → decision → consequences. Reversing a dec
 - **Not decided here:** whether the GUI polls the host while hidden (decided in the tray/status issues).
 
 **Consequences:** two xUnit generations coexist until #142. A v3 project that discovers zero tests still passes, so CI logs must show `Total` greater than 0 for Desktop.Tests. Docker is unaffected: the image restores and publishes `ToolBox.Host` only.
+
+## ADR-027 — Desktop connection layer: loopback-only URLs, per-request token, result type (2026-12-02)
+
+**Context:** S2-C (#135) gives the GUI its connection to the background host. `host.json` is a hint any process under the user's account can rewrite, and the admin API takes a bearer token. ADR-021 protects the server side against DNS rebinding; the client side needed its own rule.
+**Decision:**
+- **Loopback-only, client side (counterpart to ADR-021).** `LoopbackUrl` accepts a `host.json` URL only in the forms the Host writes (`BackgroundMode.Reachable`): scheme `http`, host `127.0.0.1` or `[::1]`, an explicit port, no credentials. `localhost` is rejected. `HostLocator` checks both the MCP and the admin URL before it probes, and `AdminClient` re-checks in its constructor, so a tampered file cannot make the GUI send the token to another machine. Redirects are not followed.
+- **Token read per request, never cached, never logged.** A missing, empty or unreadable file is one state, `AdminTokenUnavailable(path)`, carrying the path and never the contents (`AdminTokenStore.Read()` cannot tell them apart; Core is unchanged). One 401 re-reads the token and retries once.
+- **Result type, not exceptions, for expected outcomes** (202, 204, 409, problem+json, 401, unreachable). Unexpected statuses and unparseable bodies are `AdminProblem`, never success. Caller cancellation throws; only an HttpClient timeout or transport failure is `AdminUnreachable`. One shared `HttpClient` per client with a 5 s default timeout.
+- **Desktop declares its own DTOs** (Host's views are internal and Desktop may not reference Host, ADR-026); the real-Host contract test in `Desktop.Tests` is what keeps them in sync. Namespace `ToolBox.Desktop.Connection`.
+- **Known limitation:** the locator uses `InstanceLock.DefaultDirectory()` and `AdminTokenStore.DefaultPath()`; a host started with a non-default `Instance:Dir` or `Admin:TokenPath` is not found until a GUI setting exists.
+
+**Consequences:** `src/ToolBox.Desktop/Connection/` and its tests are in CODEOWNERS (they read the admin token). `Desktop.Tests` references the Host project with `ReferenceOutputAssembly="false"` (never `ToolBox.Desktop`) and carries copies of `HostProcess` and `E2EFact` until #142 removes the v2/v3 split. CI's `e2e` job must run `--filter "Category=E2E"` across the solution to include them.
