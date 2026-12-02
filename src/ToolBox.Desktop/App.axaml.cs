@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
+using ToolBox.Desktop.Home;
 
 namespace ToolBox.Desktop;
 
@@ -12,7 +14,8 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            desktop.MainWindow = new MainWindow { DataContext = new MainWindowViewModel() };
+            var home = new HomeViewModel(new HostConnection(), TimeProvider.System, a => Dispatcher.UIThread.Post(a));
+            desktop.MainWindow = new MainWindow { DataContext = new MainWindowViewModel(home) };
         }
 
         base.OnFrameworkInitializationCompleted();

@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Headless;
+using Avalonia.Skia;
 using ToolBox.Desktop;
 using ToolBox.Desktop.Tests;
 
@@ -7,10 +8,14 @@ using ToolBox.Desktop.Tests;
 
 namespace ToolBox.Desktop.Tests;
 
-/// <summary>Headless platform with no renderer: enough to open windows and walk the visual tree.</summary>
+/// <summary>
+/// Headless platform with the Skia renderer (ADR-028), so a test can capture a real frame. Windows still open without
+/// a display server, so Linux CI needs no Xvfb.
+/// </summary>
 public static class TestAppBuilder
 {
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<App>()
-            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = true });
+            .UseSkia()
+            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
 }
