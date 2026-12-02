@@ -65,7 +65,7 @@ internal static class AdminApi
             string? canonical = writes.Canonical(id);
             return canonical is null
                 ? AdminProblems.UnknownToolset(id)
-                : Results.Ok(DesiredRosterSource.Describe(roster.Current, board, canonical));
+                : Results.Ok(roster.Describe(roster.Current, board, canonical));
         });
 
         // Body {"enabled": true|false}. 202: the intent is durable and a reconcile is queued; `actual`
@@ -153,7 +153,7 @@ internal static class AdminApi
         EnabledResolution current = roster.Current;
         var result = new SortedDictionary<string, AdminToolsetView>(StringComparer.OrdinalIgnoreCase);
         foreach (string id in roster.KnownIds)
-            result[id.ToLowerInvariant()] = DesiredRosterSource.Describe(current, board, id);
+            result[id.ToLowerInvariant()] = roster.Describe(current, board, id);
         return result;
     }
 }

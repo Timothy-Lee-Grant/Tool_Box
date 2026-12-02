@@ -88,7 +88,7 @@ public sealed class ReconcileTriggerTests : IDisposable
         var board = new ToolsetStatusBoard();
         var voxel = new CountingLifecycle("voxel");
         var reconciler = new ToolsetReconciler(known, [voxel], gate, board, TimeProvider.System);
-        var roster = new DesiredRosterSource(store, config, known, registry, resolution);
+        var roster = new DesiredRosterSource(store, config, known.Select(i => new ToolBox.Core.ToolsetCatalogEntry(i, i, i + " toolset", _ => { })), registry, resolution);
         var clock = new ManualClock();
         var service = new ToolsetReconcilerService(
             reconciler, gate, new NullToolListChangedNotifier(), roster, resolution, NullLogger<ToolsetReconcilerService>.Instance, clock,

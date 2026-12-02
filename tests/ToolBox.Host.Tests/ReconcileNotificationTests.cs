@@ -56,7 +56,7 @@ public sealed class ReconcileNotificationTests : IDisposable
         var reconciler = new ToolsetReconciler(
             known, [new FakeLifecycle("voxel", voxelFails), new FakeLifecycle("embedded")],
             gate, new ToolsetStatusBoard(), TimeProvider.System);
-        var roster = new DesiredRosterSource(store, config, known, new ComponentStatusRegistry(), resolution);
+        var roster = new DesiredRosterSource(store, config, known.Select(i => new ToolBox.Core.ToolsetCatalogEntry(i, i, i + " toolset", _ => { })), new ComponentStatusRegistry(), resolution);
         var clock = new ReconcileTriggerTests.ManualClock();
         var service = new ToolsetReconcilerService(
             reconciler, gate, notifier, roster, resolution,
