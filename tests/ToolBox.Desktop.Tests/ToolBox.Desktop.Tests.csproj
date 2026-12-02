@@ -22,6 +22,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ToolBox.Desktop\ToolBox.Desktop.csproj" />
+    <!-- Black box for the contract test (like ToolBox.E2E.Tests): build the Host first, but do NOT reference its assembly.
+         Here only, never in ToolBox.Desktop (ADR-026; the Layer 0 test still passes unchanged). -->
+    <ProjectReference Include="..\..\src\ToolBox.Host\ToolBox.Host.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

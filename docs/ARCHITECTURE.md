@@ -63,7 +63,15 @@ flowchart TD
   Host --> Embedded["ToolBox.Embedded"] --> Core
 ```
 
-`ToolBox.Desktop` (Avalonia 12.2.0 GUI shell, ADR-026) is a separate executable. It references `ToolBox.Core` only, never Host or a toolset; the Layer 0 test in `tests/ToolBox.Desktop.Tests` enforces that. It is empty for now (one window, one compiled binding); later S2 issues add the host connection, tray and pages. Its test project is the one xunit.v3 project (Avalonia.Headless.XUnit needs v3), using the headless platform with no renderer.
+`ToolBox.Desktop` (Avalonia 12.2.0 GUI shell, ADR-026) is a separate executable. It references `ToolBox.Core` only, never Host or a toolset; the Layer 0 test in `tests/ToolBox.Desktop.Tests` enforces that. It holds the host connection layer (#135, ADR-027) in `Connection/`, with no Avalonia types: `HostLocator` reads `host.json`, accepts only loopback URLs (`LoopbackUrl`) and verifies with `HostProbe`; `AdminClient` (behind `IAdminClient`) calls the admin API with a per-request Bearer token and returns result values (`AdminAccepted`, `AdminConflict`, `AdminProblem`, `AdminUnreachable`, ...) instead of throwing. The window is still empty (one compiled binding); later S2 issues add the tray and pages.
+
+```mermaid
+flowchart LR
+  L["HostLocator"] -->|TryRead, loopback check, probe| HJ[(host.json)]
+  AC["AdminClient"] -->|Read per request| TK[(admin-token)]
+  AC -->|"Bearer, no Origin"| AP["Host admin API"]
+  L -->|HostRunning.AdminUrl| AC
+``` Its test project is the one xunit.v3 project (Avalonia.Headless.XUnit needs v3), using the headless platform with no renderer.
 
 ```mermaid
 flowchart LR
