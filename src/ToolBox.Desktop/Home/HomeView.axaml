@@ -15,8 +15,14 @@
   <DockPanel>
     <Border DockPanel.Dock="Top" Classes="banner" Classes.connected="{Binding IsConnected}"
             Name="Banner" ToolTip.Tip="{Binding BannerDetail}">
-      <TextBlock Text="{Binding BannerText}" Foreground="White" FontWeight="SemiBold" />
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Grid.Column="0" Text="{Binding BannerText}" Foreground="White" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <Button Grid.Column="1" Name="StartButton" Content="Start" Command="{Binding StartCommand}"
+                IsVisible="{Binding ShowStart}" IsEnabled="{Binding CanStart}" />
+      </Grid>
     </Border>
+    <TextBlock DockPanel.Dock="Top" Name="StartDetailText" Text="{Binding StartDetail}" IsVisible="{Binding HasStartDetail}"
+               TextWrapping="Wrap" Margin="12,8" Opacity="0.85" />
     <ScrollViewer>
       <ItemsControl ItemsSource="{Binding Rows}" Margin="12">
         <ItemsControl.ItemTemplate>

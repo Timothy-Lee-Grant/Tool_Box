@@ -3,7 +3,7 @@ using ToolBox.Desktop.Connection;
 
 namespace ToolBox.Desktop.Home;
 
-public enum BannerKind { Connecting, Connected, NotRunning, TokenUnavailable, Unauthorized, Unreachable }
+public enum BannerKind { Connecting, Connected, Starting, NotRunning, TokenUnavailable, Unauthorized, Unreachable }
 
 /// <summary>
 /// The home page: a connection banner and one row per toolset, fed by polling <c>GET /status</c> (ADR-028).
@@ -20,6 +20,9 @@ public sealed class HomeViewModel : ObservableObject, IDisposable
     private readonly TimeProvider _time;
     private readonly Action<Action> _post;
     private readonly object _gate = new();
+    private readonly IHostLauncher? _launcher;
+    private readonly CancellationTokenSource _launchCts = new();
+    private volatile bool _starting;
 
     private ITimer? _timer;
     private CancellationTokenSource _cts = new();
@@ -33,20 +36,92 @@ public sealed class HomeViewModel : ObservableObject, IDisposable
     private string? _bannerDetail;
 
     /// <param name="post">Runs an action on the UI thread. Tests pass <c>a => a()</c>.</param>
-    public HomeViewModel(IHostConnection connection, TimeProvider time, Action<Action> post)
+    /// <param name="launcher">Starts the host (S2-E). Null disables the Start button.</param>
+    public HomeViewModel(IHostConnection connection, TimeProvider time, Action<Action> post, IHostLauncher? launcher = null)
     {
         _connection = connection;
         _time = time;
         _post = post;
+        _launcher = launcher;
+        StartCommand = new RelayCommand(() => _ = StartAsync(), () => CanStart);
     }
 
     public ObservableCollection<ToolsetRowViewModel> Rows { get; } = [];
 
-    public BannerKind Banner { get => _banner; private set { if (Set(ref _banner, value)) Raise(nameof(IsConnected)); } }
+    public BannerKind Banner { get => _banner; private set { if (Set(ref _banner, value)) { Raise(nameof(IsConnected)); RaiseStartState(); } } }
     public string BannerText { get => _bannerText; private set => Set(ref _bannerText, value); }
     /// <summary>Why, for a tooltip. Never contains token contents.</summary>
     public string? BannerDetail { get => _bannerDetail; private set => Set(ref _bannerDetail, value); }
     public bool IsConnected => Banner == BannerKind.Connected;
+    /// <summary>Start the host. Disabled while a start is in flight, so one GUI cannot double-spawn.</summary>
+    public RelayCommand StartCommand { get; }
+
+    public bool IsStarting => _starting;
+    public bool CanStart => _launcher is not null && !_starting && Banner is not BannerKind.Connected;
+    public bool ShowStart => _launcher is not null && Banner is not BannerKind.Connected;
+
+    /// <summary>Why the last start failed, plus the terminal fallback. Empty when there is nothing to say.</summary>
+    public string StartDetail { get => _startDetail; private set { if (Set(ref _startDetail, value)) Raise(nameof(HasStartDetail)); } }
+    public bool HasStartDetail => _startDetail.Length > 0;
+    private string _startDetail = "";
+
+    private void RaiseStartState()
+    {
+        Raise(nameof(IsStarting));
+        Raise(nameof(CanStart));
+        Raise(nameof(ShowStart));
+        StartCommand.RaiseCanExecuteChanged();
+    }
+
+    /// <summary>
+    /// Spawn the host and wait for it (30 s). Exit 4 ("already running") counts as success. The home page's own poll
+    /// then shows the connected state; no extra polling is added (ADR-028).
+    /// </summary>
+    public async Task StartAsync()
+    {
+        if (_launcher is null || _disposed) return;
+        lock (_gate)
+        {
+            if (_starting || Banner is BannerKind.Connected) return;
+            _starting = true;
+        }
+        StartDetail = "";
+        SetBanner(BannerKind.Starting, "Starting Tool_Box…", _launcher.ResolvedPath);
+        if (_launcher.ResolvedPath is { } path) StartDetail = $"Running {path}";
+        RaiseStartState();
+
+        LaunchResult result;
+        try
+        {
+            result = await _launcher.LaunchAsync(_launchCts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            _starting = false;
+            return; // GUI closing: the child, if any, keeps running.
+        }
+        catch (Exception ex)
+        {
+            result = new LaunchFailed($"Couldn't start Tool_Box: {ex.Message}", _launcher.ResolvedPath);
+        }
+
+        _starting = false;
+        switch (result)
+        {
+            case LaunchStarted or LaunchAlreadyRunning:
+                StartDetail = "";
+                SetBanner(BannerKind.Connecting, "Connecting…", null);
+                RaiseStartState();
+                await PollAsync(queueIfBusy: true);
+                break;
+            case LaunchFailed f:
+                SetBanner(BannerKind.NotRunning, "Tool_Box is not running", f.ResolvedPath);
+                StartDetail = f.Reason;
+                RaiseStartState();
+                break;
+        }
+    }
+
     public bool IsPolling { get { lock (_gate) return _timer is not null; } }
 
     /// <summary>Visible = not minimised and not hidden. Showing polls at once, then every 2 s; hiding stops everything.</summary>
@@ -128,9 +203,13 @@ public sealed class HomeViewModel : ObservableObject, IDisposable
         if (status is AdminOk<StatusDto> ok)
         {
             SetBanner(BannerKind.Connected, "Connected", null);
+            if (!_starting) StartDetail = "";
             SyncRows(ok.Value, now);
             return;
         }
+
+        // While our own start is in flight the host is expected to be absent: keep "Starting…".
+        if (_starting && conn is HostUnavailable) return;
 
         switch (conn, status ?? failure)
         {
@@ -271,6 +350,7 @@ public sealed class HomeViewModel : ObservableObject, IDisposable
         {
             if (_disposed) return;
             _disposed = true;
+            _launchCts.Cancel();
             _timer?.Dispose();
             _timer = null;
             _cts.Cancel();
