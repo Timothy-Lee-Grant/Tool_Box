@@ -17,6 +17,8 @@ concurrency:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    # A slow apt mirror once stalled this job for 20+ min on the ARM toolchain download.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -33,7 +35,7 @@ jobs:
       # end-to-end (plan 006 §2.7) — flash/GDB/serial need real hardware CI
       # will never have.
       - name: Install ARM embedded toolchain
-        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi make
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi make
 
       - name: Restore
         run: dotnet restore
