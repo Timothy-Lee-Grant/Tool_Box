@@ -274,3 +274,17 @@ Append-only. Each record: context → decision → consequences. Reversing a dec
 - **Headless tests now use the Skia renderer** (`UseSkia()`, `UseHeadlessDrawing = false`) so `CaptureRenderedFrame()` can write a screenshot; windows still open with no display server.
 
 **Consequences:** `Desktop.Tests` gains two package references (`Avalonia.Skia` arrives transitively; the Testing package is explicit). Rows are matched by id and updated in place, so switches are not re-created per poll. A host started with a non-default `Instance:Dir` is still not found (ADR-027).
+
+## ADR-029 — Desktop GUI may spawn the host: detached child, no redirected pipes, exit-code protocol, `Host:Path` trust (2026-12-02)
+
+**Context:** S2-E (#137) lets the GUI start and stop the background host. This is the first time the GUI executes another program, so what it runs, how, and what survives the GUI closing are all security and reliability decisions.
+**Decision:**
+- **New capability, stated plainly: `ToolBox.Desktop` spawns a process.** The launcher is `Connection/HostLauncher` (covered by the `Connection/` CODEOWNERS patterns), behind `IHostProcessStarter` so unit tests use a fake.
+- **What it runs.** `TOOLBOX_Host__Path` (dev) if set, else `ToolBox.Host(.exe)` then `ToolBox.Host.dll` next to the GUI; a `.dll` runs as `dotnet <dll>`. A configured path that does not exist is an error, never a silent fallback. Trust model: whoever controls the GUI's environment chooses what runs, the same trust as the user's own shell, so the resolved path is always shown in the start and error text. No file-name check (it would only guard against mistakes). No GUI settings file yet; that belongs to the settings issue.
+- **Detached child.** `UseShellExecute=false`, `CreateNoWindow=true`, arguments via `ArgumentList`, **no stdout/stderr/stdin redirection** (no pipe for the GUI to leave open, so the host cannot die on a write after the GUI exits) and no job object. The host therefore survives GUI exit on every OS. Dev caveat: Ctrl+C in the terminal that ran the GUI also kills the host (same process group); test "survives" by closing the window.
+- **Exit code is the protocol:** 2 bad mode/transport, 3 port taken, 4 already running (not an error: connect), anything else is "exited with code N". A child that exits during the wait fails at once. Ready means `host.json` present and the probe passing (`HostLocator`), polled every 200 ms for at most 30 s.
+- **Races:** the host's single-instance lock decides; the GUI has no lock of its own. Start is disabled while a start is in flight.
+- **Stopping:** `Quit and stop host` calls `POST /shutdown` only, stops any host (the confirmation says so, even one this GUI did not start), waits up to 5 s for it to stop answering, and stays open with a message on failure. The GUI never kills by PID, because `/shutdown` runs the persist hooks. Closing the window never stops the host. Test code may kill by PID in cleanup; product code may not.
+- **Instance dir:** production leaves the launcher's `instanceDir` null; tests set it (and extra environment) so they never touch the real instance folder. ADR-027's limitation still applies.
+
+**Consequences:** the real-Host contract tests in `Desktop.Tests` now spawn hosts and stop them in cleanup (graceful shutdown, then a test-only kill). A GUI-subsystem process on Windows may have no valid std handles for the child to inherit; if the host dies on its first console write there, the fix lives in `Program.cs` (high risk) and is a separate decision.
