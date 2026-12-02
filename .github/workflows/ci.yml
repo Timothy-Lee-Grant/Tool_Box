@@ -100,7 +100,7 @@ jobs:
       - name: E2E tests
         env:
           TOOLBOX_E2E: "1"
-        run: dotnet test tests/ToolBox.E2E.Tests --configuration Release --filter "Category=E2E"
+        run: dotnet test ToolBox.slnx --configuration Release --filter "Category=E2E"
 
   # Plan 002, Step 5: the image must build and BOOT on every push — a Dockerfile
   # that only builds is untested deployment code. This job never pushes anywhere
