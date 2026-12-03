@@ -6,7 +6,8 @@ namespace ToolBox.Desktop.Tests.Tray;
 /// <summary>Layer 1: the single-instance guard, no UI. Every test gets its own pipe name and lock folder.</summary>
 public sealed class SingleInstanceTests : IDisposable
 {
-    private readonly string _name = "ToolBoxTest." + Guid.NewGuid().ToString("N");
+    // Short on purpose: on macOS a named pipe is a Unix socket under $TMPDIR, and the path is capped at 104 chars.
+    private readonly string _name = "ToolBoxTest." + Guid.NewGuid().ToString("N")[..8];
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "toolbox-si-" + Guid.NewGuid().ToString("N"));
     private readonly List<SingleInstance> _owned = [];
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
