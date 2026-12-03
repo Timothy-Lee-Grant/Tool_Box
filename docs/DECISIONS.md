@@ -288,3 +288,17 @@ Append-only. Each record: context → decision → consequences. Reversing a dec
 - **Instance dir:** production leaves the launcher's `instanceDir` null; tests set it (and extra environment) so they never touch the real instance folder. ADR-027's limitation still applies.
 
 **Consequences:** the real-Host contract tests in `Desktop.Tests` now spawn hosts and stop them in cleanup (graceful shutdown, then a test-only kill). A GUI-subsystem process on Windows may have no valid std handles for the child to inherit; if the host dies on its first console write there, the fix lives in `Program.cs` (high risk) and is a separate decision.
+
+## ADR-030 — Desktop GUI is single-instance per user: lock file + current-user-only pipe, one fixed message (2026-12-03)
+
+**Context:** S2-F (#138) adds close-to-tray, so the GUI can be alive with no visible window. A second launch must bring the first to the front instead of creating a second window and a second `/status` poller. This is the first time the GUI opens an inter-process channel (a named pipe), so it is a security-relevant decision.
+**Decision:**
+- **Claim = exclusive lock file** (`FileShare.None`) in the per-user `LocalApplicationData/ToolBox` folder. Exactly one process gets it, even when two start in the same millisecond, and the OS releases it if the first instance crashes, so a stale file never blocks a new launch. A named pipe alone cannot decide a race on every OS (Unix pipes are socket files).
+- **Signal = named pipe**, name `ToolBox.Desktop.<user name>` (per user; two logged-in users never collide). `PipeOptions.CurrentUserOnly` on **all** OSes (Windows ACL, Unix socket permissions), on both server and client. Not a loopback port: no port to collide with or to reach from a browser.
+- **One fixed message.** The server accepts exactly the 8 bytes `activate` followed by end-of-stream. Reads are capped at 16 bytes and time-limited to 2 s; anything else (empty, wrong, longer, silent) is dropped. Message content is never parsed, logged as a command or acted on; a valid message only raises an `Activated` event, whose handler shows the window.
+- **Always one listener armed.** The server allows two pipe instances and re-arms before reading, so a client queued behind a connection is never dropped (found by the junk-message tests).
+- **Started before Avalonia** (`Program.Main`), so a signal that arrives while the first window is still being built is remembered and applied when the handler is set. If the guard cannot be set up (folder not writable), the GUI runs without it rather than not at all.
+- **Independent of the host.** It does not use the host's instance lock, admin port or token; the host can run or not without affecting which GUI is "first".
+- **Tray (same PR):** closing the window hides it only when a tray icon exists (`CloseReason == WindowClosing`); app shutdown, OS shutdown and Cmd-Q still exit. With no tray the window closes and the app exits as before. Tray Quit quits the GUI and leaves the host running; tray Stop host shows the window, asks the same confirmation, then calls `StopHostAsync` and keeps the GUI alive.
+
+**Consequences:** `src/ToolBox.Desktop/Tray/` and its tests are in CODEOWNERS (naming rule: code that opens a connection). Linux is not a GUI target for now. A tray that reports success but is invisible (an unusual desktop) would leave a hidden app; only an exception from tray creation triggers the fallback.

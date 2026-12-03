@@ -40,3 +40,5 @@
 /tests/ToolBox.Desktop.Tests/ArchitectureTests.cs @Timothy-Lee-Grant
 /src/ToolBox.Desktop/Connection/ @Timothy-Lee-Grant
 /tests/ToolBox.Desktop.Tests/Connection/ @Timothy-Lee-Grant
+/src/ToolBox.Desktop/Tray/ @Timothy-Lee-Grant
+/tests/ToolBox.Desktop.Tests/Tray/ @Timothy-Lee-Grant

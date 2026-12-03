@@ -15,6 +15,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Placeholder tray icon (#138), loaded as avares://ToolBox.Desktop/Assets/tray.png -->
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- ADR-003 / ADR-026: Core only. Never Host or a toolset (Layer 0 test enforces it). -->
     <ProjectReference Include="..\ToolBox.Core\ToolBox.Core.csproj" />
   </ItemGroup>
