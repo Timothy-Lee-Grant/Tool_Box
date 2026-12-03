@@ -63,7 +63,17 @@ flowchart TD
   Host --> Embedded["ToolBox.Embedded"] --> Core
 ```
 
-`ToolBox.Desktop` (Avalonia 12.2.0 GUI shell, ADR-026) is a separate executable. It references `ToolBox.Core` only, never Host or a toolset; the Layer 0 test in `tests/ToolBox.Desktop.Tests` enforces that. It holds the host connection layer (#135, ADR-027) in `Connection/`, with no Avalonia types: `HostLocator` reads `host.json`, accepts only loopback URLs (`LoopbackUrl`) and verifies with `HostProbe`; `AdminClient` (behind `IAdminClient`) calls the admin API with a per-request Bearer token and returns result values (`AdminAccepted`, `AdminConflict`, `AdminProblem`, `AdminUnreachable`, ...) instead of throwing. The window shows the **home page** (#136, ADR-028): `HomeViewModel` polls `GET /status` every 2 s only while the window is visible, through `IHostConnection` (locates the host each tick, reuses one `AdminClient`), and renders a connection banner plus one `ToolsetRowViewModel` per toolset. Toggles send an intent and show `starting`/`stopping` until a poll confirms; polls never overlap. Later S2 issues add the tray and more pages.
+`ToolBox.Desktop` (Avalonia 12.2.0 GUI shell, ADR-026) is a separate executable. It references `ToolBox.Core` only, never Host or a toolset; the Layer 0 test in `tests/ToolBox.Desktop.Tests` enforces that. It holds the host connection layer (#135, ADR-027) in `Connection/`, with no Avalonia types: `HostLocator` reads `host.json`, accepts only loopback URLs (`LoopbackUrl`) and verifies with `HostProbe`; `AdminClient` (behind `IAdminClient`) calls the admin API with a per-request Bearer token and returns result values (`AdminAccepted`, `AdminConflict`, `AdminProblem`, `AdminUnreachable`, ...) instead of throwing. The window shows the **home page** (#136, ADR-028): `HomeViewModel` polls `GET /status` every 2 s only while the window is visible, through `IHostConnection` (locates the host each tick, reuses one `AdminClient`), and renders a connection banner plus one `ToolsetRowViewModel` per toolset. Toggles send an intent and show `starting`/`stopping` until a poll confirms; polls never overlap. The GUI can also **start and stop the host** (#137, ADR-029): `HostLauncher` spawns `ToolBox.Host --mode background` as a detached child (no shell, no redirected pipes, no job object), waits up to 30 s for `host.json` plus a passing probe, and reads failures from the exit code alone (2 bad mode, 3 port taken, 4 already running = connect). `File → Quit, leave host running` only closes the window; `Quit and stop host` calls `POST /shutdown` and never kills by PID. Later S2 issues add the tray and more pages.
+
+```mermaid
+flowchart LR
+  G[ToolBox.Desktop] -- "Start: spawn, no pipes" --> L[HostLauncher]
+  L -- "ToolBox.Host --mode background" --> H[Host, detached]
+  H -- writes --> F[(host.json)]
+  G -- "poll LocateAsync, 30 s" --> F
+  G -- "Quit and stop host: POST /shutdown" --> H
+  G -- "Quit, leave running: close window" --> X[host keeps running]
+```
 
 ```mermaid
 flowchart LR

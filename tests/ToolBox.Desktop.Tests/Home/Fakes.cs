@@ -27,7 +27,17 @@ public sealed class FakeAdminClient : IAdminClient
 
     public Task<AdminResult> GetToolsetsAsync(CancellationToken ct = default) => throw new NotSupportedException();
     public Task<AdminResult> SetSettingsAsync(string toolsetId, IReadOnlyDictionary<string, JsonElement> settings, CancellationToken ct = default) => throw new NotSupportedException();
-    public Task<AdminResult> ShutdownAsync(CancellationToken ct = default) => throw new NotSupportedException();
+    public AdminResult ShutdownResult { get; set; } = new AdminAccepted();
+    public int ShutdownCalls;
+    /// <summary>Runs when /shutdown is called, e.g. to make the fake connection report the host gone.</summary>
+    public Action? OnShutdown { get; set; }
+
+    public Task<AdminResult> ShutdownAsync(CancellationToken ct = default)
+    {
+        Interlocked.Increment(ref ShutdownCalls);
+        OnShutdown?.Invoke();
+        return Task.FromResult(ShutdownResult);
+    }
     public Task<AdminResult> RotateTokenAsync(CancellationToken ct = default) => throw new NotSupportedException();
 
     public static AdminToolsetDto Row(string id, string name, string actual, string? reason = null, string? pinnedBy = null) =>
