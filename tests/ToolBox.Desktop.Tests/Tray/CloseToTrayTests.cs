@@ -141,7 +141,7 @@ public class CloseToTrayTests
     public async Task A_second_launch_signal_shows_a_hidden_window()
     {
         string dir = Path.Combine(Path.GetTempPath(), "toolbox-si-" + Guid.NewGuid().ToString("N"));
-        string name = "ToolBoxTest." + Guid.NewGuid().ToString("N");
+        string name = "ToolBoxTest." + Guid.NewGuid().ToString("N")[..8];
         using var first = SingleInstance.TryClaim(name, dir);
         Assert.NotNull(first);
         _window.Show();
