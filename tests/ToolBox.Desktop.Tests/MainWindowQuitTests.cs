@@ -34,7 +34,7 @@ public class MainWindowQuitTests
     {
         _conn.Client.OnShutdown = () => _conn.Result = new HostUnavailable("gone");
 
-        Assert.True(await _vm.StopHostAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(StopOutcome.Stopped, await _vm.StopHostAsync(TestContext.Current.CancellationToken));
 
         Assert.Equal(1, _conn.Client.ShutdownCalls);
         Assert.False(_vm.HasQuitError);
@@ -43,14 +43,14 @@ public class MainWindowQuitTests
     [Fact]
     public async Task A_host_that_keeps_answering_keeps_the_window_open_with_a_message()
     {
-        Task<bool> stop = _vm.StopHostAsync(TestContext.Current.CancellationToken);
+        Task<StopOutcome> stop = _vm.StopHostAsync(TestContext.Current.CancellationToken);
         for (int i = 0; !stop.IsCompleted && i < 1000; i++)
         {
             await Task.Delay(1, TestContext.Current.CancellationToken);
             _time.Advance(TimeSpan.FromMilliseconds(200));
         }
 
-        Assert.False(await stop);
+        Assert.Equal(StopOutcome.Failed, await stop);
         Assert.Contains("still answering", _vm.QuitError);
     }
 
@@ -60,7 +60,7 @@ public class MainWindowQuitTests
     {
         _conn.Client.ShutdownResult = result;
 
-        Assert.False(await _vm.StopHostAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(StopOutcome.Failed, await _vm.StopHostAsync(TestContext.Current.CancellationToken));
 
         Assert.Contains(expected, _vm.QuitError);
         Assert.True(_vm.HasQuitError);
@@ -78,7 +78,7 @@ public class MainWindowQuitTests
     public async Task Nothing_running_means_nothing_to_stop_and_quit_proceeds()
     {
         _conn.Result = new HostUnavailable("none");
-        Assert.True(await _vm.StopHostAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(StopOutcome.NothingRunning, await _vm.StopHostAsync(TestContext.Current.CancellationToken));
         Assert.Equal(0, _conn.Client.ShutdownCalls);
     }
 

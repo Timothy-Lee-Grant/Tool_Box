@@ -5,6 +5,9 @@ using ToolBox.Desktop.Home;
 
 namespace ToolBox.Desktop;
 
+/// <summary>What <see cref="MainWindowViewModel.StopHostAsync"/> did. <c>NothingRunning</c> is not a failure.</summary>
+public enum StopOutcome { Stopped, NothingRunning, Failed }
+
 /// <summary>View-model for the main window; later issues add navigation between pages.</summary>
 public sealed class MainWindowViewModel(HomeViewModel home, IHostConnection? connection = null, TimeProvider? time = null) : INotifyPropertyChanged
 {
@@ -20,25 +23,29 @@ public sealed class MainWindowViewModel(HomeViewModel home, IHostConnection? con
     public const string StopConfirmText =
         "This stops the Tool_Box host, even if this window did not start it. Every client connected to it (Claude, scripts) loses its tools. Stop it and quit?";
 
+    /// <summary>The tray's version of the confirmation: it stops the host but the GUI stays open.</summary>
+    public const string StopOnlyConfirmText =
+        "This stops the Tool_Box host, even if this window did not start it. Every client connected to it (Claude, scripts) loses its tools. Stop it?";
+
     /// <summary>Why "Quit and stop host" did not quit; empty when there is nothing to say.</summary>
     public string QuitError { get => _quitError; private set { if (_quitError == value) return; _quitError = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasQuitError)); } }
     public bool HasQuitError => _quitError.Length > 0;
 
     /// <summary>
     /// Ask the host to stop, via <c>POST /shutdown</c> only (never a kill by PID: /shutdown runs the persist hooks),
-    /// then wait up to 5 s for it to stop answering. True means the host is gone and the window may close. False means
+    /// then wait up to 5 s for it to stop answering. <c>Stopped</c> or <c>NothingRunning</c> means the host is gone and the window may close. <c>Failed</c> means
     /// the window stays open and <see cref="QuitError"/> says why. Closing the window never calls this.
     /// </summary>
-    public async Task<bool> StopHostAsync(CancellationToken ct = default)
+    public async Task<StopOutcome> StopHostAsync(CancellationToken ct = default)
     {
-        if (connection is null || _stopping) return false;
+        if (connection is null || _stopping) return StopOutcome.Failed;
         _stopping = true;
         QuitError = "";
         try
         {
             HostConnectionResult conn = await connection.ConnectAsync(ct);
             if (conn is not HostConnected c)
-                return true; // Nothing is running, so nothing to stop; quitting is what the user wants.
+                return StopOutcome.NothingRunning; // Nothing to stop; a quitting caller proceeds, the tray says so.
 
             AdminResult result = await c.Client.ShutdownAsync(ct);
             string? problem = result switch
@@ -53,7 +60,7 @@ public sealed class MainWindowViewModel(HomeViewModel home, IHostConnection? con
             if (problem is not null)
             {
                 QuitError = $"Couldn't stop the host: {problem} The window stays open.";
-                return false;
+                return StopOutcome.Failed;
             }
 
             DateTimeOffset deadline = _time.GetUtcNow() + StopWait;
@@ -62,26 +69,29 @@ public sealed class MainWindowViewModel(HomeViewModel home, IHostConnection? con
                 if (_time.GetUtcNow() >= deadline)
                 {
                     QuitError = "The host accepted the stop request but is still answering after 5 s. The window stays open.";
-                    return false;
+                    return StopOutcome.Failed;
                 }
                 await Task.Delay(StopPoll, _time, ct);
             }
-            return true;
+            return StopOutcome.Stopped;
         }
         catch (OperationCanceledException)
         {
-            return false;
+            return StopOutcome.Failed;
         }
         catch (Exception ex)
         {
             QuitError = $"Couldn't stop the host: {ex.Message} The window stays open.";
-            return false;
+            return StopOutcome.Failed;
         }
         finally
         {
             _stopping = false;
         }
     }
+
+    /// <summary>Show a short message in the window's message line (used by the tray's "Stop host" when nothing runs).</summary>
+    public void ShowNotice(string text) => QuitError = text;
 
     public HomeViewModel Home { get; } = home;
 
