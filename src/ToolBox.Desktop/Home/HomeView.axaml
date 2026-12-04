@@ -24,6 +24,7 @@
     <TextBlock DockPanel.Dock="Top" Name="StartDetailText" Text="{Binding StartDetail}" IsVisible="{Binding HasStartDetail}"
                TextWrapping="Wrap" Margin="12,8" Opacity="0.85" />
     <ScrollViewer>
+      <StackPanel>
       <ItemsControl ItemsSource="{Binding Rows}" Margin="12">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="home:ToolsetRowViewModel">
@@ -32,7 +33,9 @@
                             IsChecked="{Binding IsOn, Mode=OneWay}"
                             Command="{Binding ToggleCommand}"
                             IsEnabled="{Binding CanToggle}" />
-              <StackPanel Grid.Column="1" Margin="8,0">
+              <Button Grid.Column="1" Name="OpenButton" Command="{Binding OpenCommand}" Background="Transparent" BorderThickness="0"
+                      Padding="0" Margin="8,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+              <StackPanel>
                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
                 <TextBlock Text="{Binding Description}" Opacity="0.7" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding PinnedLabel}" IsVisible="{Binding IsPinned}" FontSize="11" Opacity="0.7" />
@@ -40,11 +43,14 @@
                            TextTrimming="CharacterEllipsis" MaxLines="1" ToolTip.Tip="{Binding Reason}" />
                 <TextBlock Text="{Binding Note}" IsVisible="{Binding HasNote}" FontSize="11" Opacity="0.7" />
               </StackPanel>
+              </Button>
               <TextBlock Grid.Column="2" Name="State" Text="{Binding DisplayState}" VerticalAlignment="Center" />
             </Grid>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
+      <Button Name="RagEntry" Content="RAG (coming soon)" Command="{Binding OpenRagCommand}" Margin="12,0,12,12" />
+      </StackPanel>
     </ScrollViewer>
   </DockPanel>
 </UserControl>

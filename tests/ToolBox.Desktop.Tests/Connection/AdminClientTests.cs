@@ -55,6 +55,37 @@ public sealed class AdminClientTests : IDisposable
     }
 
     [Fact]
+    public async Task Problem_detail_is_parsed_and_missing_detail_is_null()
+    {
+        using var withDetail = Client(StubHandler.Always(HttpStatusCode.BadRequest,
+            """{"title":"Invalid body","code":"invalid-body","detail":"Settings must be an object."}""", "application/problem+json"));
+        var p1 = Assert.IsType<AdminProblem>(await withDetail.SetSettingsRawAsync("a", "[1]", Ct));
+        Assert.Equal("Settings must be an object.", p1.Problem.Detail);
+
+        using var without = Client(StubHandler.Always(HttpStatusCode.BadRequest, """{"title":"Invalid body"}""", "application/problem+json"));
+        Assert.Null(Assert.IsType<AdminProblem>(await without.SetSettingsRawAsync("a", "[1]", Ct)).Problem.Detail);
+
+        using var notJson = Client(StubHandler.Always(HttpStatusCode.BadRequest, "oops", "text/plain"));
+        Assert.Null(Assert.IsType<AdminProblem>(await notJson.SetSettingsRawAsync("a", "[1]", Ct)).Problem.Detail);
+    }
+
+    [Fact]
+    public async Task SetSettingsRaw_sends_non_object_json_as_is_and_refuses_non_json()
+    {
+        var stub = StubHandler.Always(HttpStatusCode.Accepted, "{}");
+        using var client = Client(stub);
+
+        Assert.IsType<AdminAccepted>(await client.SetSettingsRawAsync("a", "[1,2]", Ct));
+        StubHandler.Seen seen = Assert.Single(stub.Requests);
+        Assert.Equal(HttpMethod.Put, seen.Method);
+        Assert.Equal("/api/v1/toolsets/a/settings", seen.Uri.AbsolutePath);
+        Assert.Equal("[1,2]", seen.Body);
+
+        Assert.IsType<AdminProblem>(await client.SetSettingsRawAsync("a", "{bad", Ct));
+        Assert.Single(stub.Requests); // nothing more was sent
+    }
+
+    [Fact]
     public async Task Problem_json_404_is_AdminProblem()
     {
         using var client = Client(StubHandler.Always(HttpStatusCode.NotFound,
