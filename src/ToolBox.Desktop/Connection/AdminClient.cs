@@ -57,6 +57,23 @@ public sealed class AdminClient : IAdminClient, IDisposable
         SendAsync(HttpMethod.Put, $"toolsets/{Uri.EscapeDataString(toolsetId)}/settings", settings,
             HttpStatusCode.Accepted, null, ct);
 
+    public Task<AdminResult> SetSettingsRawAsync(string toolsetId, string json, CancellationToken ct = default)
+    {
+        JsonElement body;
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(json);
+            body = doc.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            // Nothing is sent. The message never includes the text (settings may hold paths, ADR-020).
+            return Task.FromResult<AdminResult>(new AdminProblem(new ProblemInfo(0, "The settings are not valid JSON.", null)));
+        }
+        return SendAsync(HttpMethod.Put, $"toolsets/{Uri.EscapeDataString(toolsetId)}/settings", body,
+            HttpStatusCode.Accepted, null, ct);
+    }
+
     public Task<AdminResult> ShutdownAsync(CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "shutdown", null, HttpStatusCode.Accepted, null, ct);
 
@@ -119,7 +136,7 @@ public sealed class AdminClient : IAdminClient, IDisposable
 
     private static async Task<ProblemInfo> ReadProblemAsync(HttpResponseMessage response, CancellationToken ct)
     {
-        string? title = null, code = null;
+        string? title = null, code = null, detail = null;
         try
         {
             string text = await response.Content.ReadAsStringAsync(ct);
@@ -128,10 +145,11 @@ public sealed class AdminClient : IAdminClient, IDisposable
             {
                 title = Str(doc.RootElement, "title");
                 code = Str(doc.RootElement, "code");
+                detail = Str(doc.RootElement, "detail");
             }
         }
         catch (JsonException) { /* unparseable: status alone */ }
-        return new ProblemInfo((int)response.StatusCode, title, code);
+        return new ProblemInfo((int)response.StatusCode, title, code, detail);
 
         static string? Str(JsonElement obj, string name) =>
             obj.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

@@ -2,19 +2,73 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using ToolBox.Desktop.Connection;
 using ToolBox.Desktop.Home;
+using ToolBox.Desktop.Pages;
 
 namespace ToolBox.Desktop;
 
 /// <summary>What <see cref="MainWindowViewModel.StopHostAsync"/> did. <c>NothingRunning</c> is not a failure.</summary>
 public enum StopOutcome { Stopped, NothingRunning, Failed }
 
-/// <summary>View-model for the main window; later issues add navigation between pages.</summary>
-public sealed class MainWindowViewModel(HomeViewModel home, IHostConnection? connection = null, TimeProvider? time = null) : INotifyPropertyChanged
+/// <summary>
+/// View-model for the main window. Navigation is one property: <see cref="CurrentPage"/> is null for the home page,
+/// otherwise a page made by <see cref="Pages"/>. Home stays alive underneath, so its poll keeps feeding open pages.
+/// </summary>
+public sealed class MainWindowViewModel : INotifyPropertyChanged
 {
+    private readonly IHostConnection? connection;
+    private PageViewModel? _currentPage;
+
+    public MainWindowViewModel(HomeViewModel home, IHostConnection? connection = null, TimeProvider? time = null, PageRegistry? pages = null)
+    {
+        Home = home;
+        this.connection = connection;
+        _time = time ?? TimeProvider.System;
+        Pages = pages ?? new PageRegistry();
+        BackCommand = new RelayCommand(Back, () => true);
+        home.RowOpenRequested += Open;
+        home.RagOpenRequested += OpenRag;
+        home.Rows.CollectionChanged += (_, _) =>
+        {
+            if (_currentPage?.ToolsetId is { } id && !home.Rows.Any(r => r.Id == id)) _currentPage.MarkGone();
+        };
+    }
+
+    public PageRegistry Pages { get; }
+    public RelayCommand BackCommand { get; }
+
+    /// <summary>Null means the home page.</summary>
+    public PageViewModel? CurrentPage
+    {
+        get => _currentPage;
+        private set
+        {
+            if (ReferenceEquals(_currentPage, value)) return;
+            PageViewModel? old = _currentPage;
+            _currentPage = value;
+            old?.Dispose();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsHome));
+            OnPropertyChanged(nameof(HasPage));
+        }
+    }
+
+    public bool IsHome => _currentPage is null;
+    public bool HasPage => _currentPage is not null;
+
+    /// <summary>Open a toolset's page: the registered one for its id, else the generic page.</summary>
+    public void Open(ToolsetRowViewModel row) =>
+        CurrentPage = Pages.Create(row.Id, row, new PageContext(connection, Back));
+
+    /// <summary>Open the RAG entry: the real page when S5 has registered one, the static stub until then.</summary>
+    public void OpenRag() =>
+        CurrentPage = Pages.Create(PageRegistry.RagId, Home.Rows.FirstOrDefault(r => r.Id == PageRegistry.RagId), new PageContext(connection, Back));
+
+    public void Back() => CurrentPage = null;
+
     public static readonly TimeSpan StopWait = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan StopPoll = TimeSpan.FromMilliseconds(200);
 
-    private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly TimeProvider _time;
     private string _title = "Tool_Box";
     private string _quitError = "";
     private bool _stopping;
@@ -93,7 +147,7 @@ public sealed class MainWindowViewModel(HomeViewModel home, IHostConnection? con
     /// <summary>Show a short message in the window's message line (used by the tray's "Stop host" when nothing runs).</summary>
     public void ShowNotice(string text) => QuitError = text;
 
-    public HomeViewModel Home { get; } = home;
+    public HomeViewModel Home { get; }
 
     public string Title
     {

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Windows.Input;
 using ToolBox.Desktop.Connection;
 
@@ -30,7 +31,20 @@ public sealed class ToolsetRowViewModel : ObservableObject
         Id = id;
         _onToggle = onToggle;
         ToggleCommand = new RelayCommand(() => _onToggle(this), () => CanToggle);
+        OpenCommand = new RelayCommand(() => OnOpen?.Invoke(this), () => true);
     }
+
+    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
+
+    /// <summary>Set by <see cref="HomeViewModel"/>: opens this toolset's page.</summary>
+    internal Action<ToolsetRowViewModel>? OnOpen { get; set; }
+    public ICommand OpenCommand { get; }
+
+    private Dictionary<string, JsonElement>? _settings;
+    /// <summary>The host's settings, verbatim; null when it reported none.</summary>
+    public Dictionary<string, JsonElement>? Settings => _settings;
+    /// <summary>The host's settings as indented JSON (<c>{}</c> when none): what the settings editor loads.</summary>
+    public string SettingsJson { get; private set; } = "{}";
 
     public string Id { get; }
     public string Name { get => _name; private set => Set(ref _name, value); }
@@ -81,6 +95,13 @@ public sealed class ToolsetRowViewModel : ObservableObject
         Reason = dto.Reason;
         PinnedBy = dto.PinnedBy;
         Actual = dto.Actual;
+        _settings = dto.Settings;
+        string json = dto.Settings is null ? "{}" : JsonSerializer.Serialize(dto.Settings, Indented);
+        if (json != SettingsJson)
+        {
+            SettingsJson = json;
+            Raise(nameof(SettingsJson));
+        }
 
         if (_pendingTarget is bool target)
         {

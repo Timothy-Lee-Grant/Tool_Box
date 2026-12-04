@@ -44,7 +44,14 @@ public sealed class HomeViewModel : ObservableObject, IDisposable
         _post = post;
         _launcher = launcher;
         StartCommand = new RelayCommand(() => _ = StartAsync(), () => CanStart);
+        OpenRagCommand = new RelayCommand(() => RagOpenRequested?.Invoke(), () => true);
     }
+
+    /// <summary>A row was clicked. The window's view model turns this into navigation.</summary>
+    public event Action<ToolsetRowViewModel>? RowOpenRequested;
+    /// <summary>The fixed "RAG (coming soon)" entry was clicked. It is not a toolset row and has no toggle.</summary>
+    public event Action? RagOpenRequested;
+    public RelayCommand OpenRagCommand { get; }
 
     public ObservableCollection<ToolsetRowViewModel> Rows { get; } = [];
 
@@ -268,7 +275,7 @@ public sealed class HomeViewModel : ObservableObject, IDisposable
             int at = IndexOf(dto.Id);
             if (at < 0)
             {
-                Rows.Insert(i, new ToolsetRowViewModel(dto.Id, OnToggle));
+                Rows.Insert(i, new ToolsetRowViewModel(dto.Id, OnToggle) { OnOpen = r => RowOpenRequested?.Invoke(r) });
             }
             else if (at != i)
             {

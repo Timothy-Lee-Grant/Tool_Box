@@ -16,8 +16,8 @@ public sealed record AdminAccepted : AdminResult;
 /// <summary>204 (token rotate). The caller's next request re-reads the token file.</summary>
 public sealed record AdminNoContent : AdminResult;
 
-/// <summary>The fields of an RFC 9457 problem+json body the GUI uses. Both are null if the body was not parseable.</summary>
-public sealed record ProblemInfo(int Status, string? Title, string? Code);
+/// <summary>The fields of an RFC 9457 problem+json body the GUI uses. All three are null if the body was not parseable.</summary>
+public sealed record ProblemInfo(int Status, string? Title, string? Code, string? Detail = null);
 
 /// <summary>409, e.g. a toolset pinned by the host's environment.</summary>
 public sealed record AdminConflict(ProblemInfo Problem) : AdminResult;

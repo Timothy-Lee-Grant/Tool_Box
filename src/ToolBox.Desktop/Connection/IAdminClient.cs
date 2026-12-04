@@ -16,6 +16,12 @@ public interface IAdminClient
 
     Task<AdminResult> SetSettingsAsync(string toolsetId, IReadOnlyDictionary<string, JsonElement> settings, CancellationToken ct = default);
 
+    /// <summary>
+    /// Sends <paramref name="json"/> as the request body without requiring a JSON object, so the server (the authority)
+    /// can reject <c>[1]</c> or <c>"x"</c> with its own problem+json. Text that is not JSON at all is not sent: <see cref="AdminProblem"/>.
+    /// </summary>
+    Task<AdminResult> SetSettingsRawAsync(string toolsetId, string json, CancellationToken ct = default);
+
     /// <summary>202 → <see cref="AdminAccepted"/>; the host exits shortly after.</summary>
     Task<AdminResult> ShutdownAsync(CancellationToken ct = default);
 
