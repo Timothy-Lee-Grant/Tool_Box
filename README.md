@@ -53,6 +53,29 @@ Not a list of buzzwords — every line below is backed by something you can actu
 
 The Voxel toolset also brings its own companion infrastructure — a `BackgroundService` that broadcasts world changes over a WebSocket (`:8090`, independent of the MCP HTTP transport's own `:8080`) to the live browser viewer shown above. It binds loopback only by default; a container opts in to all interfaces explicitly (ADR-016, which revises ADR-012). If its port is taken the viewer is reported as unavailable instead of taking the server down. Ports, bind addresses and conflict behaviour: [`docs/ARCHITECTURE.md` §4](docs/ARCHITECTURE.md#4-ports-and-endpoints). Design rules that held across both toolsets: toolsets never know about the protocol or each other; the Host never contains domain logic; all tool output is bounded; a stdio server's stdout belongs to the protocol — logs go to stderr, always, checked on every change, not assumed.
 
+## Run the GUI (alpha)
+
+> **v2.0.0-alpha.** Windows and macOS only; the Linux GUI is not supported. Not packaged yet (installers are S6), so you run it from source.
+
+Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+
+```bash
+git clone git@github.com:Timothy-Lee-Grant/Tool_Box.git
+cd Tool_Box
+dotnet run --project src/ToolBox.Desktop
+```
+
+1. The window opens on the home page. If the host is not running it shows a **Start** button; click it (it starts the host in the background).
+2. Flip a toolset's switch to turn it on or off. The row shows `starting` or `stopping` until the host confirms.
+3. Click a toolset's name to open its page: state, the switch and a JSON settings editor.
+4. Closing the window hides it to the tray; **Quit** from the tray (or `File → Quit and stop host…`) ends it.
+
+![The Desktop home page: Basics and Voxel on, Embedded off, and the RAG coming-soon button](docs/images/home-page.png)
+
+*A headless render (Avalonia + Skia on Linux) of the home page with fake host data; fonts differ slightly from a real window.*
+
+Docker note: the `:latest` image is published on every push to `main`; the `v2.0.0-alpha` tag publishes `:2.0.0-alpha`.
+
 ## Quickstart
 
 Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download) (current LTS).
