@@ -53,6 +53,29 @@ Not a list of buzzwords — every line below is backed by something you can actu
 
 The Voxel toolset also brings its own companion infrastructure — a `BackgroundService` that broadcasts world changes over a WebSocket (`:8090`, independent of the MCP HTTP transport's own `:8080`) to the live browser viewer shown above. It binds loopback only by default; a container opts in to all interfaces explicitly (ADR-016, which revises ADR-012). If its port is taken the viewer is reported as unavailable instead of taking the server down. Ports, bind addresses and conflict behaviour: [`docs/ARCHITECTURE.md` §4](docs/ARCHITECTURE.md#4-ports-and-endpoints). Design rules that held across both toolsets: toolsets never know about the protocol or each other; the Host never contains domain logic; all tool output is bounded; a stdio server's stdout belongs to the protocol — logs go to stderr, always, checked on every change, not assumed.
 
+## Run the GUI (alpha)
+
+> **v2.0.0-alpha.** Windows and macOS only; the Linux GUI is not supported. Not packaged yet (installers are S6), so you run it from source.
+
+Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+
+```bash
+git clone git@github.com:Timothy-Lee-Grant/Tool_Box.git
+cd Tool_Box
+dotnet run --project src/ToolBox.Desktop
+```
+
+1. The window opens on the home page. If the host is not running it shows a **Start** button; click it (it starts the host in the background).
+2. Flip a toolset's switch to turn it on or off. The row shows `starting` or `stopping` until the host confirms.
+3. Click a toolset's name to open its page: state, the switch and a JSON settings editor.
+4. Closing the window hides it to the tray; **Quit** from the tray (or `File → Quit and stop host…`) ends it.
+
+![The Desktop home page: Basics and Voxel on, Embedded off, and the RAG coming-soon button](docs/images/home-page.png)
+
+*A headless render (Avalonia + Skia on Linux) of the home page with fake host data; fonts differ slightly from a real window.*
+
+Docker note: the `:latest` image is published on every push to `main`; the `v2.0.0-alpha` tag publishes `:2.0.0-alpha`.
+
 ## Quickstart
 
 Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download) (current LTS).
@@ -62,6 +85,12 @@ git clone git@github.com:Timothy-Lee-Grant/Tool_Box.git
 cd Tool_Box
 dotnet build            # zero warnings — Directory.Build.props makes any warning fatal
 dotnet test              # runs every test project under tests/
+```
+
+The end-to-end tests (background host and Docker container) are skipped by default. To run them, with Docker running:
+
+```bash
+TOOLBOX_E2E=1 dotnet test tests/ToolBox.E2E.Tests --configuration Release
 ```
 
 If both commands finish clean, the environment is verified end to end — nothing below requires anything you haven't already proven works.
@@ -190,6 +219,12 @@ TOOLBOX_Ports__Mcp__Port=8085 dotnet run --project src/ToolBox.Host -- --transpo
 - `ASPNETCORE_URLS` / `--urls` still work for MCP and win over `Ports:Mcp:*`.
 - **`/health`** also returns `toolsetDetails`: per toolset `desired` and `effective` (they differ only when `TOOLBOX_TOOLSETS` pins the roster), `actual` (`off`, `starting`, `on`, `stopping` or `failed`) and, for `failed`, a `reason`. `toolsets` lists only the toolsets that are on. `off` is normal; a `failed` toolset makes `status` `degraded` while the others keep working.
 - **`/health`** returns `status` (`ok`, or `degraded` when an optional component such as the viewer is down or a toolset failed; always HTTP 200) and a `components` map, e.g. `{"viewer":"unavailable: port 8090 in use"}` or `{"desiredState":"corrupt: …"}`.
+
+**Desktop GUI: start and stop the host** — when the host is not running the GUI shows a **Start** button. It runs `ToolBox.Host --mode background` from `TOOLBOX_Host__Path` (a dev setting; point it at the built `ToolBox.Host.dll` and it runs via `dotnet`), or else the `ToolBox.Host` next to the GUI. If neither exists the GUI prints the terminal command: `dotnet run --project src/ToolBox.Host -- --mode background`. `File → Quit, leave host running` (the default) quits the GUI only; `File → Quit and stop host…` asks the host to shut down (`POST /shutdown`). The host survives the GUI closing, but in a dev terminal Ctrl+C also kills a host the GUI started (same process group), so close the window instead.
+
+**Desktop GUI: tray and single instance** — the GUI puts an icon in the tray (Windows notification area, macOS menu bar). Clicking the window's X hides it to the tray and stops its polling; the tray menu has **Open**, **Stop host** (shows the window, asks to confirm, stops the host, the GUI stays) and **Quit** (quits the GUI, the host keeps running). Cmd-Q and OS shutdown still quit. If no tray can be created, X quits as before. Only one GUI runs per user: launching it again brings the first one to the front. Linux is not a GUI target yet.
+
+**Desktop GUI: toolset pages and settings** — click a toolset's name on the home page to open its page: state, reason, the on/off switch (locked when the host's environment pins it) and a JSON settings editor. Save sends your settings as an intent; the page says "Saved, applying…" and shows the host's copy once the next poll confirms it. Invalid JSON is flagged before anything is sent; anything else the host refuses is shown with the host's own message, and your text is kept. If the host's settings change while you have unsaved edits, your text stays and a Reload button appears. "RAG (coming soon)" on the home page opens a placeholder.
 
 **Admin API (HTTP mode only)** — a loopback-only control channel on `127.0.0.1:8095` for the GUI and curl; MCP agents cannot reach it (ADR-019). Endpoints: `GET /api/v1/health`, `GET /api/v1/status`, `GET /api/v1/toolsets[/{id}]`, `PUT /api/v1/toolsets/{id}/enabled`, `PUT /api/v1/toolsets/{id}/settings`, `POST /api/v1/reconcile`, `POST /api/v1/token/rotate`. Writes go to the desired-state file and return `202 Accepted`: the change is saved and a reconcile is queued, but `actual` may still show the old state, so poll `GET /status`. Errors are `application/problem+json` with a stable `code`: `unknown-toolset` (404), `pinned-by-env` (409, `enabled` only), `desired-state-unsupported` (409), `desired-state-write-failed` (500), `invalid-body` (400); a write without `Content-Type: application/json` gets 415. Every request needs `Authorization: Bearer <token>`. The host creates the token on first start in `admin-token` next to `desired-state.json` (Linux `~/.local/share/ToolBox/admin-token`, macOS `~/Library/Application Support/ToolBox/admin-token`; override with `TOOLBOX_Admin__TokenPath`). stdio mode never opens it. A non-loopback `Host` gets 421 and a non-loopback `Origin` gets 403.
 

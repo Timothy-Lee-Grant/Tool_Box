@@ -1,0 +1,56 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:home="using:ToolBox.Desktop.Home"
+             x:Class="ToolBox.Desktop.Home.HomeView"
+             x:DataType="home:HomeViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.banner">
+      <Setter Property="Background" Value="#7A2E2E" />
+      <Setter Property="Padding" Value="12,8" />
+    </Style>
+    <Style Selector="Border.banner.connected">
+      <Setter Property="Background" Value="#2E6B3A" />
+    </Style>
+  </UserControl.Styles>
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Classes="banner" Classes.connected="{Binding IsConnected}"
+            Name="Banner" ToolTip.Tip="{Binding BannerDetail}">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Grid.Column="0" Text="{Binding BannerText}" Foreground="White" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <Button Grid.Column="1" Name="StartButton" Content="Start" Command="{Binding StartCommand}"
+                IsVisible="{Binding ShowStart}" IsEnabled="{Binding CanStart}" />
+      </Grid>
+    </Border>
+    <TextBlock DockPanel.Dock="Top" Name="StartDetailText" Text="{Binding StartDetail}" IsVisible="{Binding HasStartDetail}"
+               TextWrapping="Wrap" Margin="12,8" Opacity="0.85" />
+    <ScrollViewer>
+      <StackPanel>
+      <ItemsControl ItemsSource="{Binding Rows}" Margin="12">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="home:ToolsetRowViewModel">
+            <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,6" Opacity="{Binding RowOpacity}">
+              <ToggleSwitch Grid.Column="0" Name="Switch" OnContent="" OffContent=""
+                            IsChecked="{Binding IsOn, Mode=OneWay}"
+                            Command="{Binding ToggleCommand}"
+                            IsEnabled="{Binding CanToggle}" />
+              <Button Grid.Column="1" Name="OpenButton" Command="{Binding OpenCommand}" Background="Transparent" BorderThickness="0"
+                      Padding="0" Margin="8,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+              <StackPanel>
+                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding Description}" Opacity="0.7" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding PinnedLabel}" IsVisible="{Binding IsPinned}" FontSize="11" Opacity="0.7" />
+                <TextBlock Text="{Binding Reason}" IsVisible="{Binding HasReason}" Foreground="#E06C6C"
+                           TextTrimming="CharacterEllipsis" MaxLines="1" ToolTip.Tip="{Binding Reason}" />
+                <TextBlock Text="{Binding Note}" IsVisible="{Binding HasNote}" FontSize="11" Opacity="0.7" />
+              </StackPanel>
+              </Button>
+              <TextBlock Grid.Column="2" Name="State" Text="{Binding DisplayState}" VerticalAlignment="Center" />
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <Button Name="RagEntry" Content="RAG (coming soon)" Command="{Binding OpenRagCommand}" Margin="12,0,12,12" />
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

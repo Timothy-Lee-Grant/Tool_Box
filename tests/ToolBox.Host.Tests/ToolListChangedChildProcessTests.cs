@@ -65,9 +65,7 @@ public sealed class ToolListChangedChildProcessTests : IDisposable
             Assert.DoesNotContain("place_block", before);
 
             // Atomic-style save: write a temp file, then rename over the target.
-            var tmp = Path.Combine(_dir, ".tmp-desired");
-            File.WriteAllText(tmp, VoxelFile(on: true));
-            File.Move(tmp, FilePath, overwrite: true);
+            DesiredFileWriter.WriteAtomic(FilePath, VoxelFile(on: true));
 
             await notified.Task.WaitAsync(cts.Token);
 

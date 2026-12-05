@@ -224,3 +224,81 @@ Append-only. Each record: context → decision → consequences. Reversing a dec
 
 **Consequences:** S2 (GUI/tray) finds the host through `host.json` and quits it through `/shutdown`; S6 (OS service installers) can wrap the same mode. The MCP port can now be up all day with no MCP authentication, so loopback-only by default (ADR-021's guard and non-loopback warning) matters more. HTTP stays pull-only for `tools/list` changes (ADR-022). Exit codes are now an interface: 2 bad transport or mode combination, 3 port in use, 4 already running.
 
+
+## ADR-025 — E2E tests: a black-box project, gated by trait plus environment variable, with a random-port compose override (2026-11-28)
+
+**Context:** The checks Timothy did by hand for #38, #66 and v1.2.0 (container healthy, forged Host 421, foreign Origin 403, a real MCP client, background-host discovery, toggle and shutdown) needed to be repeatable, and S2's GUI needs its host contract pinned (#113).
+**Decision:**
+- **One separate project, `tests/ToolBox.E2E.Tests`, black box.** It builds the Host (`ReferenceOutputAssembly="false"`) but references no Tool_Box type; it uses processes, files, HTTP, the MCP client SDK and exit codes only. Anything it can observe is the public contract. Rejected: a folder inside `ToolBox.Host.Tests` (mixes slow with fast, and can reach internals).
+- **Two gates.** Every test has `[Trait("Category","E2E")]` and uses `[E2EFact]`, which skips unless `TOOLBOX_E2E=1`. A plain `dotnet test` stays fast and needs no Docker; CI runs `--filter "Category!=E2E"` for the fast path and `--filter "Category=E2E"` with `TOOLBOX_E2E=1` for the E2E step. With the variable set and no Docker, the Docker test fails loudly rather than skipping.
+- **Docker test uses the shipped compose file plus an override.** `docker-compose.e2e.yml` resets `container_name` and publishes container ports 8080 and 8090 with no host port; the test runs under project name `toolbox-e2e` and reads the ports with `docker compose port`. It cannot collide with a dev stack on 8081/8090, and it still tests the image, environment and healthcheck that ship. `down -v` runs before and after.
+- **`/health` version must equal `<Version>` in `Directory.Build.props`** (compared as four-part versions, since the host reports the assembly version `1.2.0.0`).
+
+**Consequences:** `.github/workflows/ci.yml` needs a hand edit (filter plus an `e2e` job); until then the tests show as skipped in CI. The project path is in CODEOWNERS because it tests guards and the admin plane. Adding an E2E test means adding `[Trait]` plus `[E2EFact]`, nothing else.
+
+## ADR-026 — Desktop GUI: Avalonia 12.2.0, Core-only reference, headless xunit.v3 tests (2026-12-01)
+
+**Context:** Epic #23 (S2) needs a desktop GUI and tray that talks to the background host (ADR-024). S2-A (#133) creates the shell every later S2 issue builds on.
+**Decision:**
+- **Avalonia is the GUI technology**, plain `net10.0` (no per-OS target), so one CI matrix builds and tests it everywhere. Project: `src/ToolBox.Desktop` (WinExe).
+- **Version 12.2.0**, the latest stable 12.x on NuGet when this was written, pinned once as `<AvaloniaVersion>` in the root `Directory.Build.props` and used by both Desktop csproj files, so the Avalonia packages cannot drift apart. Central package management (`Directory.Packages.props`) was considered and left out of scope. **Compiled bindings stay on** (the Avalonia 12 default, also set explicitly); XAML needs `x:DataType`.
+- **Desktop references `ToolBox.Core` only** (ADR-003). Never Host, never a toolset; it will reach the host over HTTP like any other client. A Layer 0 test (`ArchitectureTests`) enforces it two ways: the compiled assembly's referenced assemblies, and the csproj `ProjectReference` items (the compiler drops unused references, so reflection alone would miss them). Rule: any `ToolBox.*` assembly except `ToolBox.Core` and `ToolBox.Desktop` is forbidden, so future toolsets are covered with no list to maintain. Its CODEOWNERS entry is added because it guards a boundary.
+- **Headless testing with `Avalonia.Headless.XUnit`, no renderer** (`UseHeadlessDrawing`): opens windows and checks the visual tree and bindings with no display server, so Linux CI needs no Xvfb. Screenshot tests are a later switch-on.
+- **`ToolBox.Desktop.Tests` uses xunit.v3 (3.2.2)**; every other test project stays on xunit 2.9.3. Avalonia.Headless.XUnit 12.x depends on `xunit.v3.extensibility.core`, with no v2 line. A v3 test project is an `Exe` and carries its own runner. The split is temporary: backlog issue #142 migrates the rest.
+- **Not decided here:** whether the GUI polls the host while hidden (decided in the tray/status issues).
+
+**Consequences:** two xUnit generations coexist until #142. A v3 project that discovers zero tests still passes, so CI logs must show `Total` greater than 0 for Desktop.Tests. Docker is unaffected: the image restores and publishes `ToolBox.Host` only.
+
+## ADR-027 — Desktop connection layer: loopback-only URLs, per-request token, result type (2026-12-02)
+
+**Context:** S2-C (#135) gives the GUI its connection to the background host. `host.json` is a hint any process under the user's account can rewrite, and the admin API takes a bearer token. ADR-021 protects the server side against DNS rebinding; the client side needed its own rule.
+**Decision:**
+- **Loopback-only, client side (counterpart to ADR-021).** `LoopbackUrl` accepts a `host.json` URL only in the forms the Host writes (`BackgroundMode.Reachable`): scheme `http`, host `127.0.0.1` or `[::1]`, an explicit port, no credentials. `localhost` is rejected. `HostLocator` checks both the MCP and the admin URL before it probes, and `AdminClient` re-checks in its constructor, so a tampered file cannot make the GUI send the token to another machine. Redirects are not followed.
+- **Token read per request, never cached, never logged.** A missing, empty or unreadable file is one state, `AdminTokenUnavailable(path)`, carrying the path and never the contents (`AdminTokenStore.Read()` cannot tell them apart; Core is unchanged). One 401 re-reads the token and retries once.
+- **Result type, not exceptions, for expected outcomes** (202, 204, 409, problem+json, 401, unreachable). Unexpected statuses and unparseable bodies are `AdminProblem`, never success. Caller cancellation throws; only an HttpClient timeout or transport failure is `AdminUnreachable`. One shared `HttpClient` per client with a 5 s default timeout.
+- **Desktop declares its own DTOs** (Host's views are internal and Desktop may not reference Host, ADR-026); the real-Host contract test in `Desktop.Tests` is what keeps them in sync. Namespace `ToolBox.Desktop.Connection`.
+- **Known limitation:** the locator uses `InstanceLock.DefaultDirectory()` and `AdminTokenStore.DefaultPath()`; a host started with a non-default `Instance:Dir` or `Admin:TokenPath` is not found until a GUI setting exists.
+
+**Consequences:** `src/ToolBox.Desktop/Connection/` and its tests are in CODEOWNERS (they read the admin token). `Desktop.Tests` references the Host project with `ReferenceOutputAssembly="false"` (never `ToolBox.Desktop`) and carries copies of `HostProcess` and `E2EFact` until #142 removes the v2/v3 split. CI's `e2e` job must run `--filter "Category=E2E"` across the solution to include them.
+
+## ADR-028 — Desktop home page: poll `/status` every 2 s while visible, never overlap, never optimistic (2026-12-02)
+
+**Context:** S2-D (#136) is the first page that shows live state. ADR-026 left "does the GUI poll while hidden" open. Writes to the admin API are intents (ADR-020), so the GUI must not claim a toolset changed before the host says so.
+**Decision:**
+- **One call, `GET /status`,** every 2 s, flat (no back-off). It carries name, description and `Actual` for every toolset, so it feeds the banner and the rows. `HostLocator` runs on every tick, so a host that starts later flips the banner without restarting the GUI (`IHostConnection` is the seam; the real one reuses one `AdminClient` while the admin URL is unchanged).
+- **Polls only while the window is visible:** shown and not minimised. Occlusion by other windows is not detected (it differs per OS). Showing polls at once; hiding cancels the timer and any in-flight poll. This closes the open point in ADR-026. Tray polling belongs to the tray issue.
+- **Polls never overlap:** a tick that finds a poll in flight is skipped, not queued. The one exception is the extra poll after a toggle, which is queued once.
+- **The host's `Actual` is the source of truth** (`off`, `starting`, `on`, `stopping`, `failed`; `DesiredRosterSource.Describe`) and an unknown value is shown as raw text. The GUI adds only a *pending* state (`starting`/`stopping`) between a click and the poll that confirms it: the switch is disabled while pending, one immediate poll follows the 202, and pending clears when `Actual` reaches the requested value, or `failed` after the state was seen to move, or after a 10 s timeout (the row then shows what the host says plus a note). A 409 is no pending state; the next poll re-syncs.
+- **Unreachable host: dim, don't clear.** Rows stay (dimmed, not toggleable) and only the banner changes. Banner states: connected, not running, can't read token (path only), token refused (401 twice), unreachable.
+- **Time and threading are injected** (`TimeProvider`, a UI-post callback) so layer-1 tests use `FakeTimeProvider` (`Microsoft.Extensions.TimeProvider.Testing`) and no UI timer.
+- **Headless tests now use the Skia renderer** (`UseSkia()`, `UseHeadlessDrawing = false`) so `CaptureRenderedFrame()` can write a screenshot; windows still open with no display server.
+
+**Consequences:** `Desktop.Tests` gains two package references (`Avalonia.Skia` arrives transitively; the Testing package is explicit). Rows are matched by id and updated in place, so switches are not re-created per poll. A host started with a non-default `Instance:Dir` is still not found (ADR-027).
+
+## ADR-029 — Desktop GUI may spawn the host: detached child, no redirected pipes, exit-code protocol, `Host:Path` trust (2026-12-02)
+
+**Context:** S2-E (#137) lets the GUI start and stop the background host. This is the first time the GUI executes another program, so what it runs, how, and what survives the GUI closing are all security and reliability decisions.
+**Decision:**
+- **New capability, stated plainly: `ToolBox.Desktop` spawns a process.** The launcher is `Connection/HostLauncher` (covered by the `Connection/` CODEOWNERS patterns), behind `IHostProcessStarter` so unit tests use a fake.
+- **What it runs.** `TOOLBOX_Host__Path` (dev) if set, else `ToolBox.Host(.exe)` then `ToolBox.Host.dll` next to the GUI; a `.dll` runs as `dotnet <dll>`. A configured path that does not exist is an error, never a silent fallback. Trust model: whoever controls the GUI's environment chooses what runs, the same trust as the user's own shell, so the resolved path is always shown in the start and error text. No file-name check (it would only guard against mistakes). No GUI settings file yet; that belongs to the settings issue.
+- **Detached child.** `UseShellExecute=false`, `CreateNoWindow=true`, arguments via `ArgumentList`, **no stdout/stderr/stdin redirection** (no pipe for the GUI to leave open, so the host cannot die on a write after the GUI exits) and no job object. The host therefore survives GUI exit on every OS. Dev caveat: Ctrl+C in the terminal that ran the GUI also kills the host (same process group); test "survives" by closing the window.
+- **Exit code is the protocol:** 2 bad mode/transport, 3 port taken, 4 already running (not an error: connect), anything else is "exited with code N". A child that exits during the wait fails at once. Ready means `host.json` present and the probe passing (`HostLocator`), polled every 200 ms for at most 30 s.
+- **Races:** the host's single-instance lock decides; the GUI has no lock of its own. Start is disabled while a start is in flight.
+- **Stopping:** `Quit and stop host` calls `POST /shutdown` only, stops any host (the confirmation says so, even one this GUI did not start), waits up to 5 s for it to stop answering, and stays open with a message on failure. The GUI never kills by PID, because `/shutdown` runs the persist hooks. Closing the window never stops the host. Test code may kill by PID in cleanup; product code may not.
+- **Instance dir:** production leaves the launcher's `instanceDir` null; tests set it (and extra environment) so they never touch the real instance folder. ADR-027's limitation still applies.
+
+**Consequences:** the real-Host contract tests in `Desktop.Tests` now spawn hosts and stop them in cleanup (graceful shutdown, then a test-only kill). A GUI-subsystem process on Windows may have no valid std handles for the child to inherit; if the host dies on its first console write there, the fix lives in `Program.cs` (high risk) and is a separate decision.
+
+## ADR-030 — Desktop GUI is single-instance per user: lock file + current-user-only pipe, one fixed message (2026-12-03)
+
+**Context:** S2-F (#138) adds close-to-tray, so the GUI can be alive with no visible window. A second launch must bring the first to the front instead of creating a second window and a second `/status` poller. This is the first time the GUI opens an inter-process channel (a named pipe), so it is a security-relevant decision.
+**Decision:**
+- **Claim = exclusive lock file** (`FileShare.None`) in the per-user `LocalApplicationData/ToolBox` folder. Exactly one process gets it, even when two start in the same millisecond, and the OS releases it if the first instance crashes, so a stale file never blocks a new launch. A named pipe alone cannot decide a race on every OS (Unix pipes are socket files).
+- **Signal = named pipe**, name `ToolBox.Desktop.<user name>` (per user; two logged-in users never collide). `PipeOptions.CurrentUserOnly` on **all** OSes (Windows ACL, Unix socket permissions), on both server and client. Not a loopback port: no port to collide with or to reach from a browser.
+- **One fixed message.** The server accepts exactly the 8 bytes `activate` followed by end-of-stream. Reads are capped at 16 bytes and time-limited to 2 s; anything else (empty, wrong, longer, silent) is dropped. Message content is never parsed, logged as a command or acted on; a valid message only raises an `Activated` event, whose handler shows the window.
+- **Always one listener armed.** The server allows two pipe instances and re-arms before reading, so a client queued behind a connection is never dropped (found by the junk-message tests).
+- **Started before Avalonia** (`Program.Main`), so a signal that arrives while the first window is still being built is remembered and applied when the handler is set. If the guard cannot be set up (folder not writable), the GUI runs without it rather than not at all.
+- **Independent of the host.** It does not use the host's instance lock, admin port or token; the host can run or not without affecting which GUI is "first".
+- **Tray (same PR):** closing the window hides it only when a tray icon exists (`CloseReason == WindowClosing`); app shutdown, OS shutdown and Cmd-Q still exit. With no tray the window closes and the app exits as before. Tray Quit quits the GUI and leaves the host running; tray Stop host shows the window, asks the same confirmation, then calls `StopHostAsync` and keeps the GUI alive.
+
+**Consequences:** `src/ToolBox.Desktop/Tray/` and its tests are in CODEOWNERS (naming rule: code that opens a connection). Linux is not a GUI target for now. A tray that reports success but is invisible (an unusual desktop) would leave a hidden app; only an exception from tray creation triggers the fallback.

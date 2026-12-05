@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Configuration;
+using ToolBox.Core;
 using ToolBox.Core.Desired;
 using ToolBox.Core.Health;
 using ToolBox.Core.Toolsets;
@@ -17,6 +18,7 @@ internal sealed class DesiredRosterSource
     private readonly DesiredStateStore _store;
     private readonly IConfiguration _configuration;
     private readonly IReadOnlyList<string> _knownIds;
+    private readonly IReadOnlyDictionary<string, ToolsetCatalogEntry> _entries;
     private readonly ComponentStatusRegistry _registry;
     private readonly object _lock = new();
     private EnabledResolution _lastGood;
@@ -24,13 +26,15 @@ internal sealed class DesiredRosterSource
     public DesiredRosterSource(
         DesiredStateStore store,
         IConfiguration configuration,
-        IEnumerable<string> knownIds,
+        IEnumerable<ToolsetCatalogEntry> entries,
         ComponentStatusRegistry registry,
         EnabledResolution initial)
     {
         _store = store;
         _configuration = configuration;
-        _knownIds = knownIds.ToArray();
+        var list = entries.ToArray();
+        _knownIds = list.Select(e => e.Id).ToArray();
+        _entries = list.ToDictionary(e => e.Id, StringComparer.OrdinalIgnoreCase);
         _registry = registry;
         _lastGood = initial;
     }
@@ -69,16 +73,22 @@ internal sealed class DesiredRosterSource
     /// Takes the resolution explicitly so a write can describe the state it just saved instead of the
     /// cached roster, which stays stale until the reconciler loop runs.
     /// </summary>
-    public static AdminToolsetView Describe(EnabledResolution resolution, ToolsetStatusBoard board, string id)
+    public AdminToolsetView Describe(EnabledResolution resolution, ToolsetStatusBoard board, string id)
     {
         var state = board.Get(id);
+        // Name and description come from the catalog: it is the registry of what exists, and holds
+        // Id + Name + Description together (ToolsetDescriptor has no id to join on).
+        var entry = _entries[id];
         return new AdminToolsetView(
             Desired: resolution.Desired.Contains(id, StringComparer.OrdinalIgnoreCase),
             Effective: resolution.Effective.Contains(id, StringComparer.OrdinalIgnoreCase),
             Actual: state.Status.ToString().ToLowerInvariant(),
             Reason: state.Status == ToolsetStatus.Failed ? state.Reason : null,
             PinnedBy: resolution.PinnedBy.TryGetValue(id, out var pin) ? pin : null,
-            Settings: resolution.Settings.TryGetValue(id, out var settings) ? settings : null);
+            Settings: resolution.Settings.TryGetValue(id, out var settings) ? settings : null,
+            Id: entry.Id.ToLowerInvariant(),
+            Name: entry.Name,
+            Description: entry.Description);
     }
 
     /// <summary>Re-reads the file and returns the roster the reconciler should converge to.</summary>
@@ -119,7 +129,10 @@ internal sealed record AdminToolsetView(
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     string? PinnedBy,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyDictionary<string, System.Text.Json.JsonElement>? Settings);
+    IReadOnlyDictionary<string, System.Text.Json.JsonElement>? Settings,
+    string Id,
+    string Name,
+    string Description);
 
 /// <summary>One toolset's row in /health. <c>Reason</c> is set only when <c>Actual</c> is "failed".</summary>
 internal sealed record ToolsetDetail(

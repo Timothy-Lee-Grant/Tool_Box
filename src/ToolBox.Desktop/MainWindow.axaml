@@ -1,0 +1,29 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:ToolBox.Desktop"
+        xmlns:home="using:ToolBox.Desktop.Home"
+        xmlns:pages="using:ToolBox.Desktop.Pages"
+        x:Class="ToolBox.Desktop.MainWindow"
+        x:DataType="local:MainWindowViewModel"
+        Title="{Binding Title}"
+        Width="800" Height="600">
+  <Window.DataTemplates>
+    <!-- One line per page type. S3 (voxel) and S5 (RAG) add theirs here and one Register call in PageRegistry. -->
+    <DataTemplate DataType="pages:GenericToolsetPageViewModel"><pages:GenericToolsetPageView /></DataTemplate>
+    <DataTemplate DataType="pages:RagComingSoonPageViewModel"><pages:RagComingSoonPageView /></DataTemplate>
+  </Window.DataTemplates>
+  <DockPanel>
+    <Menu DockPanel.Dock="Top">
+      <MenuItem Header="_File">
+        <MenuItem Name="QuitLeaveItem" Header="Quit, leave host running" Click="OnQuitLeaveRunning" />
+        <MenuItem Name="QuitStopItem" Header="Quit and stop host…" Click="OnQuitAndStop" IsEnabled="{Binding Home.IsConnected}" />
+      </MenuItem>
+    </Menu>
+    <TextBlock DockPanel.Dock="Bottom" Name="QuitErrorText" Text="{Binding QuitError}" IsVisible="{Binding HasQuitError}"
+               Foreground="#E06C6C" TextWrapping="Wrap" Margin="12,6" />
+    <Panel IsVisible="{Binding IsHome}">
+      <home:HomeView DataContext="{Binding Home}" />
+    </Panel>
+    <ContentControl Name="PageHost" Content="{Binding CurrentPage}" IsVisible="{Binding HasPage}" />
+  </DockPanel>
+</Window>

@@ -1,0 +1,13 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:pages="using:ToolBox.Desktop.Pages"
+             x:Class="ToolBox.Desktop.Pages.RagComingSoonPageView"
+             x:DataType="pages:RagComingSoonPageViewModel">
+  <DockPanel Margin="12">
+    <Button DockPanel.Dock="Top" Name="BackButton" Content="← Back" Command="{Binding BackCommand}" HorizontalAlignment="Left" />
+    <StackPanel Spacing="8" Margin="0,8,0,0">
+      <TextBlock Name="PageTitle" Text="{Binding Title}" FontSize="20" FontWeight="SemiBold" />
+      <TextBlock Name="RagText" Text="{Binding Text}" TextWrapping="Wrap" Opacity="0.8" />
+    </StackPanel>
+  </DockPanel>
+</UserControl>

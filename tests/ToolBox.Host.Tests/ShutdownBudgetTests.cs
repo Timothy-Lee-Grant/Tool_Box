@@ -47,7 +47,7 @@ public sealed class ShutdownBudgetTests : IDisposable
         var gate = new ToolsetGate();
         var slow = new GatedLifecycle("voxel");
         var reconciler = new ToolsetReconciler(known, [slow], gate, new ToolsetStatusBoard(), TimeProvider.System);
-        var roster = new DesiredRosterSource(store, config, known, new ComponentStatusRegistry(), resolution);
+        var roster = new DesiredRosterSource(store, config, known.Select(i => new ToolBox.Core.ToolsetCatalogEntry(i, i, i + " toolset", _ => { })), new ComponentStatusRegistry(), resolution);
         using var service = new ToolsetReconcilerService(
             reconciler, gate, new NullToolListChangedNotifier(), roster, resolution,
             NullLogger<ToolsetReconcilerService>.Instance, TimeProvider.System, watchFile: false);

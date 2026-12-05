@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Shared settings come from Directory.Build.props.
+       ADR-026: this is the only xunit.v3 project (Avalonia.Headless.XUnit 12.x needs v3);
+       a v3 test project is an Exe and carries its own runner. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit.v3" Version="3.2.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <PackageReference Include="Avalonia.Headless.XUnit" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.11.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ToolBox.Desktop\ToolBox.Desktop.csproj" />
+    <!-- Black box for the contract test (like ToolBox.E2E.Tests): build the Host first, but do NOT reference its assembly.
+         Here only, never in ToolBox.Desktop (ADR-026; the Layer 0 test still passes unchanged). -->
+    <ProjectReference Include="..\..\src\ToolBox.Host\ToolBox.Host.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>

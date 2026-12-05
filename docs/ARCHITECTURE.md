@@ -2,7 +2,7 @@
 
 **Living document.** It describes what is true on `next` *right now*, and it is updated in the same PR as any change to structure: projects, runtime components, ports, config keys, or the startup flow (CLAUDE.md rule 9). The *why* behind each piece lives in `docs/DECISIONS.md`. This file is the *what* and *how it connects*.
 
-**State as of v1.2.0 (S1 complete):** a single process that serves MCP over stdio or HTTP. Its toolsets are chosen at **startup** from a catalog plus configuration.
+**State as of v2.0.0-alpha (S2 complete):** a single host process that serves MCP over stdio or HTTP, with toolsets that can be changed **while running** through a loopback admin API, plus a separate **ToolBox.Desktop** GUI (home page, toolset pages and settings, start/stop host, tray, single instance) that drives that API. See the Desktop paragraph in section 2 and the roadmap in section 6.
 
 ---
 
@@ -63,7 +63,70 @@ flowchart TD
   Host --> Embedded["ToolBox.Embedded"] --> Core
 ```
 
+`ToolBox.Desktop` (Avalonia 12.2.0 GUI shell, ADR-026) is a separate executable. It references `ToolBox.Core` only, never Host or a toolset; the Layer 0 test in `tests/ToolBox.Desktop.Tests` enforces that. It holds the host connection layer (#135, ADR-027) in `Connection/`, with no Avalonia types: `HostLocator` reads `host.json`, accepts only loopback URLs (`LoopbackUrl`) and verifies with `HostProbe`; `AdminClient` (behind `IAdminClient`) calls the admin API with a per-request Bearer token and returns result values (`AdminAccepted`, `AdminConflict`, `AdminProblem`, `AdminUnreachable`, ...) instead of throwing. The window shows the **home page** (#136, ADR-028): `HomeViewModel` polls `GET /status` every 2 s only while the window is visible, through `IHostConnection` (locates the host each tick, reuses one `AdminClient`), and renders a connection banner plus one `ToolsetRowViewModel` per toolset. Toggles send an intent and show `starting`/`stopping` until a poll confirms; polls never overlap. The GUI can also **start and stop the host** (#137, ADR-029): `HostLauncher` spawns `ToolBox.Host --mode background` as a detached child (no shell, no redirected pipes, no job object), waits up to 30 s for `host.json` plus a passing probe, and reads failures from the exit code alone (2 bad mode, 3 port taken, 4 already running = connect). `File → Quit, leave host running` quits the GUI only; `Quit and stop host` calls `POST /shutdown` and never kills by PID. The GUI lives in the **tray** (#138, ADR-030): the window's X hides it (polling stops) and only Quit, app/OS shutdown or Cmd-Q exit; the tray menu is Open, Stop host (shows the window, confirms, stops, GUI stays), Quit (host keeps running). The GUI is **single-instance per user**: `Tray/SingleInstance` takes an exclusive lock file and listens on a current-user-only named pipe that accepts exactly one fixed `activate` message; a second launch sends it and exits. With no tray, X quits as before. **Pages and navigation** (#139): `MainWindowViewModel.CurrentPage` is null for home, otherwise a `PageViewModel` made by `Pages/PageRegistry` (a dictionary from toolset id to factory). An id with no entry gets `GenericToolsetPageViewModel` (state, reason, pinned lock and a JSON settings editor), so every toolset has a page from day one. Home stays alive underneath, so its poll keeps feeding open pages. Clicking a row calls `Open(row)`; the fixed "RAG (coming soon)" entry calls `OpenRag()`, which opens a static stub that is not a toolset (it is absent from `GET /toolsets` and has no toggle). The editor sends `PUT /toolsets/{id}/settings` through `IAdminClient.SetSettingsRawAsync`: a syntax error is caught locally, any other JSON (even a non-object) goes to the server, which decides; a 202 means "Saved, applying…" and the confirmed settings change only with the next poll (ADR-020). Polls update the editor only while it is clean; typed text is never overwritten (a notice plus Reload instead). `ProblemInfo` now carries the problem+json `detail`. **To add a page (S3 voxel, S5 RAG):** one `PageRegistry.Register(id, factory)` call, one `DataTemplate` in `MainWindow.axaml`; registering `rag` replaces the stub. Later S2 issues add more pages.
+
+```mermaid
+flowchart LR
+  L[Launch] --> C{Lock file free?}
+  C -- no --> S[Send activate on pipe, exit]
+  C -- yes --> W[MainWindow + tray + pipe listener]
+  S -.-> W
+  W -- X click --> H[Hide: polling stops]
+  H -- tray Open / activate --> W
+  W -- tray Quit / Cmd-Q / OS shutdown --> E[Dispose, exit; host keeps running]
+  W -- tray Stop host --> D[Show, confirm, POST /shutdown, GUI stays]
+```
+
+```mermaid
+flowchart LR
+  G[ToolBox.Desktop] -- "Start: spawn, no pipes" --> L[HostLauncher]
+  L -- "ToolBox.Host --mode background" --> H[Host, detached]
+  H -- writes --> F[(host.json)]
+  G -- "poll LocateAsync, 30 s" --> F
+  G -- "Quit and stop host: POST /shutdown" --> H
+  G -- "Quit, leave running: close window" --> X[host keeps running]
+```
+
+```mermaid
+flowchart LR
+  W[MainWindow<br/>visible / minimised] -->|SetVisible| H[HomeViewModel]
+  H -->|tick 2 s| C[IHostConnection]
+  C --> L[HostLocator<br/>host.json] 
+  C --> A[AdminClient]
+  A -->|GET /status, PUT enabled| API[(Admin API)]
+  H --> R[ToolsetRowViewModel x N]
+  R --> V[HomeView]
+```
+
+```mermaid
+flowchart LR
+  L["HostLocator"] -->|TryRead, loopback check, probe| HJ[(host.json)]
+  AC["AdminClient"] -->|Read per request| TK[(admin-token)]
+  AC -->|"Bearer, no Origin"| AP["Host admin API"]
+  L -->|HostRunning.AdminUrl| AC
+``` Its test project is the one xunit.v3 project (Avalonia.Headless.XUnit needs v3), using the headless platform with no renderer.
+
+```mermaid
+flowchart LR
+  subgraph Before
+    H1[ToolBox.Host] --> C1[ToolBox.Core]
+    T1[Toolsets] --> C1
+  end
+  subgraph After
+    H2[ToolBox.Host] --> C2[ToolBox.Core]
+    T2[Toolsets] --> C2
+    D[ToolBox.Desktop - new] --> C2
+    DT[ToolBox.Desktop.Tests - new] --> D
+    DT -. Layer 0 test forbids .-> H2
+    DT -. Layer 0 test forbids .-> T2
+  end
+```
+
 `ToolBox.Core/Instance` holds the single-instance lock (`InstanceLock`), the discovery file (`HostInfoFile`, `host.json`) and `HostProbe`; the Host's `BackgroundMode` ties them to startup (ADR-024).
+
+`tests/ToolBox.E2E.Tests` is a black-box test project (#113): it builds the Host but does not reference its assembly, then launches `ToolBox.Host.dll --mode background` as a child process (temp instance dir, all ports `0`, a scrubbed `TOOLBOX_*` environment) and drives it only through `host.json`, the token file, HTTP, a real MCP client and the exit code. Its tests carry `[Trait("Category", "E2E")]` and run only with `TOOLBOX_E2E=1`, so a plain `dotnet test` lists them as skipped. Run them with `TOOLBOX_E2E=1 dotnet test tests/ToolBox.E2E.Tests --configuration Release`.
+
+It also holds the Docker smoke test (ADR-025): `ComposeStack` runs `docker compose -p toolbox-e2e` with the repo's `docker-compose.yml` plus `tests/ToolBox.E2E.Tests/docker-compose.e2e.yml` (container name reset, random published ports read with `docker compose port`), waits for the image's healthcheck, then checks `/health` (version equals `<Version>` in `Directory.Build.props`), a forged Host (421), a foreign Origin (403) and a real MCP `tools/list`, and always runs `down -v`. It needs Docker and `TOOLBOX_E2E=1`.
 
 Rule (ADR-003): **Core knows no toolset.** Only the Host references toolset projects. Each toolset exposes one `CatalogEntry` and one `Add<Name>Toolset()` method (ADR-005, refined by ADR-015).
 
@@ -130,7 +193,7 @@ flowchart LR
 - Schema: integer `schemaVersion` plus sequential migrations. A newer version is `Unsupported` and never overwritten.
 - `Load()` never throws and never creates the file. `Save()` (called by the admin API, #35, the only writer) writes a temp file in the same directory, flushes, then renames. A corrupt file is copied to `desired-state.json.bad-<UTC>` only when the next save happens.
 - Hand-editing is allowed but unsupported. The host never writes the file.
-- **Live changes (#32 step 7):** `ToolsetReconcilerService` also reconciles on a file change and on a manual `IToolsetReconciler.RequestReconcile()`. `DesiredStateWatcher` watches the file's directory (so atomic temp-file renames are seen); events are debounced (300 ms, on `TimeProvider`) into one run. `DesiredRosterSource` calls `Load()` then `EnabledResolution.Resolve` on each trigger, so env pins stay authoritative, and a corrupt or unsupported file keeps the last good roster and reports `components.desiredState`. If the directory is missing or the watcher fails, only manual requests apply.
+- **Live changes (#32 step 7):** `ToolsetReconcilerService` also reconciles on a file change and on a manual `IToolsetReconciler.RequestReconcile()`. `DesiredStateWatcher` watches the file's directory (so atomic temp-file renames are seen); events are debounced (300 ms, on `TimeProvider`) into one run. `DesiredRosterSource` calls `Load()` then `EnabledResolution.Resolve` on each trigger, so env pins stay authoritative, and a corrupt or unsupported file keeps the last good roster and reports `components.desiredState`. If the directory is missing or the watcher fails, only manual requests apply. `Load` opens the file with `FileShare.ReadWrite | Delete` so a read never blocks a writer or a rename on Windows, and `Save` retries the final rename briefly (8 x 25 ms, `IOException` only) for readers it doesn't control (#126).
 
 ## 4. Ports and endpoints
 
@@ -189,7 +252,7 @@ Per request, in order:
 | `POST /api/v1/shutdown` | 202, then a graceful stop of the whole host (toolsets stopped through their persist hooks) |
 | `GET /api/v1/health` | `{version, uptime}` |
 | `GET /api/v1/status` | `status`, `version`, `uptime`, `components`, `desiredState {status, path, reason}`, and a `toolsets` map |
-| `GET /api/v1/toolsets`, `GET /api/v1/toolsets/{id}` | Per toolset: `desired`, `effective`, `actual` (`off`, `starting`, `on`, `stopping`, `failed`), `reason`, `pinnedBy`, `settings` (the last three omitted when null) |
+| `GET /api/v1/toolsets`, `GET /api/v1/toolsets/{id}` | Per toolset: `desired`, `effective`, `actual` (`off`, `starting`, `on`, `stopping`, `failed`), `reason`, `pinnedBy`, `settings` (the last three omitted when null), then `id`, `name`, `description` (always present; #134). The metadata comes from `ToolsetCatalog`, the registry of what exists, which holds Id + Name + Description together; `/health` does not carry it. The PUT responses' `toolset` object has the same shape |
 | `PUT /api/v1/toolsets/{id}/enabled` | Body `{"enabled": bool}`; 202; 409 `pinned-by-env` when `TOOLBOX_TOOLSETS` pins it |
 | `PUT /api/v1/toolsets/{id}/settings` | Body is a JSON object that replaces the toolset's settings; 202; allowed on a pinned toolset |
 | `POST /api/v1/reconcile` | Requests a reconcile; no write; 202 |
@@ -257,13 +320,13 @@ gitGraph
 |---|---|---|---|
 | S0 | M2 | Hard-coded toolset chain → catalog + config (§1, §3) | ✅ v1.1.0 |
 | S1 | M3 | Adds a **desired-state file**, a **reconciler**, a loopback **admin API** with a token, a port table, and a background run mode. The roster becomes changeable **while running** | ✅ v1.2.0 |
-| S2 | M4 | Adds the **ToolBox.Desktop** GUI (Avalonia), which talks to the admin API | — |
+| S2 | M4 | Adds the **ToolBox.Desktop** GUI (Avalonia), which talks to the admin API | ✅ v2.0.0-alpha |
 | S3 | M5 | Voxel page, "View world", the world persists across off/on | — |
 | S4 | M6 | Copilot registration | — |
 | S5 | M7 | **ToolBox.Rag** toolset (SQLite + sqlite-vec, ONNX embeddings) | — |
 | S6 | M8 | Installers, start with the OS, v2.0 | — |
 
-Target shape after S2 (from Brainstorm 004):
+Shape as shipped in S2 (from Brainstorm 004). Releases use SemVer tags; a prerelease such as `v2.0.0-alpha` publishes the image as `:2.0.0-alpha`, while `:latest` follows pushes to `main`:
 
 ```mermaid
 flowchart LR
