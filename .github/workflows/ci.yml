@@ -48,10 +48,24 @@ jobs:
       # E2E tests (Category=E2E) run in the separate `e2e` job below.
       # TOOLBOX_REQUIRE_ARM_GCC=1: here the toolchain is installed, so a missing
       # compiler must FAIL the Embedded tests, not silently skip them (#104).
+      # #140: the headless GUI tests (HomeScreenshotTests, PageViewSmokeTests) write
+      # PNGs to TOOLBOX_SCREENSHOT_DIR; the upload step below keeps them as a review aid.
       - name: Test
         env:
           TOOLBOX_REQUIRE_ARM_GCC: "1"
-        run: dotnet test --no-build --configuration Release --filter "Category!=E2E"
+          TOOLBOX_SCREENSHOT_DIR: ${{ runner.temp }}/screenshots
+        run: |
+          mkdir -p "$TOOLBOX_SCREENSHOT_DIR"
+          dotnet test --no-build --configuration Release --filter "Category!=E2E"
+
+      - name: Upload GUI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-screenshots
+          path: ${{ runner.temp }}/screenshots/*.png
+          if-no-files-found: warn
+          retention-days: 14
 
   # #104: platform-specific behaviour (sockets, paths, processes — see #103) only
   # shows up off Linux. NOT in the rulesets on purpose: a flaky platform leg must
