@@ -97,8 +97,25 @@ jobs:
       - name: Build
         run: dotnet build --no-restore --configuration Release -warnaserror
 
+      # #163: tests that render PNGs (GUI screenshots, Paint spikes) write them to
+      # TOOLBOX_SCREENSHOT_DIR, uploaded per OS below so renders can be compared by eye.
+      # shell: pwsh (installed on both runners) so creating the folder works the same on macOS and Windows.
       - name: Test
-        run: dotnet test --no-build --configuration Release --filter "Category!=E2E"
+        shell: pwsh
+        env:
+          TOOLBOX_SCREENSHOT_DIR: ${{ runner.temp }}/screenshots
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:TOOLBOX_SCREENSHOT_DIR | Out-Null
+          dotnet test --no-build --configuration Release --filter "Category!=E2E"
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-${{ matrix.os }}
+          path: ${{ runner.temp }}/screenshots/*.png
+          if-no-files-found: warn
+          retention-days: 14
 
       # #137: the Desktop contract tests spawn a real host process. Run them here too,
       # so the spawn/exit-code/shutdown paths are proven on Windows and macOS, not just
