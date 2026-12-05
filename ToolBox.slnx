@@ -17,5 +17,8 @@
     <Project Path="tests/ToolBox.Host.Tests/ToolBox.Host.Tests.csproj" />
     <Project Path="tests/ToolBox.E2E.Tests/ToolBox.E2E.Tests.csproj" />
     <Project Path="tests/ToolBox.Desktop.Tests/ToolBox.Desktop.Tests.csproj" />
+    <!-- THROWAWAY spike (#163): never merges -->
+    <Project Path="tests/ToolBox.Spike.RenderLib.Runner/ToolBox.Spike.RenderLib.Runner.csproj" />
+    <Project Path="tests/ToolBox.Spike.RenderLib.Tests/ToolBox.Spike.RenderLib.Tests.csproj" />
   </Folder>
 </Solution>

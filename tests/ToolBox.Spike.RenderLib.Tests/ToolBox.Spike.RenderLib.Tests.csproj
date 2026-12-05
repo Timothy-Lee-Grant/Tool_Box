@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- THROWAWAY (issue #163, spike P-A). Never merges into next: the draft PR is closed unmerged. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ToolBox.Spike.RenderLib.Runner\ToolBox.Spike.RenderLib.Runner.csproj" />
+    <!-- The throwaway Dockerfile is copied to a temp build context by the Docker test (.dockerignore excludes tests/). -->
+    <Content Include="Docker\Dockerfile" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

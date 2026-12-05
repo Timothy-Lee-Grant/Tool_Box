@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- THROWAWAY (issue #163, spike P-A). Never merges into next: the draft PR is closed unmerged and the ADR
+       lands from a fresh branch. Shared settings come from Directory.Build.props. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
+    <!-- Linux native asset without fontconfig: Paint v1 draws no text. -->
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
+  </ItemGroup>
+
+  <!-- FINDING: SixLabors.ImageSharp.Drawing 3.1.3 ships build targets that FAIL every non-Debug build with
+       "No Six Labors license found" unless a licence key / sixlabors.lic is provided. We do not bypass the
+       vendor's licence check, so ImageSharp is only compiled in Debug builds (the vendor allows those
+       unlicensed); Release (what CI builds) runs the SkiaSharp probes only and records ImageSharp as blocked. -->
+  <PropertyGroup Condition="'$(Configuration)' != 'Release'">
+    <IncludeImageSharp>true</IncludeImageSharp>
+    <DefineConstants>$(DefineConstants);IMAGESHARP</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IncludeImageSharp)' == 'true'">
+    <PackageReference Include="SixLabors.ImageSharp" Version="4.1.3" />
+    <PackageReference Include="SixLabors.ImageSharp.Drawing" Version="3.1.3" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(IncludeImageSharp)' != 'true'">
+    <Compile Remove="SharpProbes.cs" />
+  </ItemGroup>
+
+</Project>
