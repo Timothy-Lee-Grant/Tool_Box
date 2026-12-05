@@ -125,13 +125,28 @@ public sealed class AdminClient : IAdminClient, IDisposable
 
     private static async Task<AdminResult> ParseAsync<T>(HttpResponseMessage response, CancellationToken ct)
     {
+        string text = await response.Content.ReadAsStringAsync(ct);
         try
         {
-            T? value = await response.Content.ReadFromJsonAsync<T>(Json, ct);
+            T? value = JsonSerializer.Deserialize<T>(text, Json);
             if (value is not null) return new AdminOk<T>(value);
         }
         catch (JsonException) { /* falls through to Problem */ }
-        return new AdminProblem(new ProblemInfo((int)response.StatusCode, "The host sent a response the GUI could not read.", null));
+        return new AdminProblem(new ProblemInfo((int)response.StatusCode, "The host sent a response the GUI could not read.",
+            ProblemInfo.UnreadableCode, null, TryReadVersion(text)));
+    }
+
+    /// <summary>Best effort: the host's "version" from a /status body that otherwise failed to parse.</summary>
+    private static string? TryReadVersion(string text)
+    {
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(text);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("version", out JsonElement v) && v.ValueKind == JsonValueKind.String
+                ? v.GetString() : null;
+        }
+        catch (JsonException) { return null; }
     }
 
     private static async Task<ProblemInfo> ReadProblemAsync(HttpResponseMessage response, CancellationToken ct)
