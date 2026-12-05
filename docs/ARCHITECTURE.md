@@ -2,7 +2,7 @@
 
 **Living document.** It describes what is true on `next` *right now*, and it is updated in the same PR as any change to structure: projects, runtime components, ports, config keys, or the startup flow (CLAUDE.md rule 9). The *why* behind each piece lives in `docs/DECISIONS.md`. This file is the *what* and *how it connects*.
 
-**State as of v1.2.0 (S1 complete):** a single process that serves MCP over stdio or HTTP. Its toolsets are chosen at **startup** from a catalog plus configuration.
+**State as of v2.0.0-alpha (S2 complete):** a single host process that serves MCP over stdio or HTTP, with toolsets that can be changed **while running** through a loopback admin API, plus a separate **ToolBox.Desktop** GUI (home page, toolset pages and settings, start/stop host, tray, single instance) that drives that API. See the Desktop paragraph in section 2 and the roadmap in section 6.
 
 ---
 
@@ -320,13 +320,13 @@ gitGraph
 |---|---|---|---|
 | S0 | M2 | Hard-coded toolset chain → catalog + config (§1, §3) | ✅ v1.1.0 |
 | S1 | M3 | Adds a **desired-state file**, a **reconciler**, a loopback **admin API** with a token, a port table, and a background run mode. The roster becomes changeable **while running** | ✅ v1.2.0 |
-| S2 | M4 | Adds the **ToolBox.Desktop** GUI (Avalonia), which talks to the admin API | — |
+| S2 | M4 | Adds the **ToolBox.Desktop** GUI (Avalonia), which talks to the admin API | ✅ v2.0.0-alpha |
 | S3 | M5 | Voxel page, "View world", the world persists across off/on | — |
 | S4 | M6 | Copilot registration | — |
 | S5 | M7 | **ToolBox.Rag** toolset (SQLite + sqlite-vec, ONNX embeddings) | — |
 | S6 | M8 | Installers, start with the OS, v2.0 | — |
 
-Target shape after S2 (from Brainstorm 004):
+Shape as shipped in S2 (from Brainstorm 004). Releases use SemVer tags; a prerelease such as `v2.0.0-alpha` publishes the image as `:2.0.0-alpha`, while `:latest` follows pushes to `main`:
 
 ```mermaid
 flowchart LR

@@ -1,6 +1,7 @@
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using ToolBox.Desktop.Connection;
 using ToolBox.Desktop.Home;
 
 namespace ToolBox.Desktop.Tests.Home;
@@ -12,11 +13,11 @@ public class HomeScreenshotTests
     public void Home_page_renders_to_a_png()
     {
         var conn = new FakeHostConnection();
+        // Real toolset names and descriptions (docs/TOOL_CATALOG.md), so the README image invents nothing.
         conn.Client.Status = FakeAdminClient.Ok(
-            FakeAdminClient.Row("voxel", "Voxel", "on"),
-            FakeAdminClient.Row("basics", "Basics", "off"),
-            FakeAdminClient.Row("embedded", "Embedded", "failed", reason: "Toolchain not found on PATH"),
-            FakeAdminClient.Row("pinned", "Pinned", "on", pinnedBy: "environment"));
+            Real("basics", "Basics", "Trivial connectivity and identity tools: ping, server_info, current_time.", "on"),
+            Real("embedded", "Embedded", "Firmware troubleshooting for a NUCLEO-F401RE (compile; hardware actions opt-in).", "off"),
+            Real("voxel", "Voxel", "A live-buildable voxel world with shape primitives and a browser viewer.", "on"));
         var home = new HomeViewModel(conn, TimeProvider.System, a => a());
         var window = new MainWindow { DataContext = new MainWindowViewModel(home), Width = 700, Height = 420 };
 
@@ -37,4 +38,7 @@ public class HomeScreenshotTests
         Assert.True(new FileInfo(path).Length > 1000);
         window.Close();
     }
+
+    private static AdminToolsetDto Real(string id, string name, string description, string actual) =>
+        new(id, name, description, actual == "on", actual == "on", actual, null, null, null);
 }

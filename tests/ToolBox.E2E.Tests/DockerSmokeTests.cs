@@ -6,7 +6,7 @@ using ModelContextProtocol.Client;
 namespace ToolBox.E2E.Tests;
 
 /// <summary>
-/// The checks done by hand for #38, #66 and the v1.2.0 release, against the real image: healthy, the shipped
+/// The checks done by hand for #38, #66 and the release checks, against the real image: healthy, the shipped
 /// version, the DNS-rebinding guard (forged Host 421, foreign Origin 403, ADR-021) and a real MCP client.
 /// With TOOLBOX_E2E=1 and no Docker this fails loudly; without the variable it is skipped.
 /// </summary>
@@ -26,8 +26,9 @@ public sealed class DockerSmokeTests
             Assert.Equal(HttpStatusCode.OK, health.StatusCode);
             JsonElement body = await health.Content.ReadFromJsonAsync<JsonElement>(cts.Token);
             string version = body.GetProperty("version").GetString() ?? "";
-            // The host reports the assembly version, which the SDK pads to four parts ("1.2.0.0"). Compare as versions.
-            Assert.Equal(Pad(ComposeStack.ExpectedVersion()), Pad(version.Split('+')[0]));
+            // The host reports the assembly version, which the SDK pads to four parts ("2.0.0.0") and strips of any
+            // prerelease suffix; <Version> may be "2.0.0-alpha". Compare as numeric versions.
+            Assert.Equal(VersionPad.Pad(ComposeStack.ExpectedVersion()), VersionPad.Pad(version));
         }
 
         // Forged Host: 421 with an empty body, on /health and on /mcp.
@@ -54,12 +55,5 @@ public sealed class DockerSmokeTests
         await using var client = await McpClient.CreateAsync(transport, cancellationToken: cts.Token);
         var tools = await client.ListToolsAsync(cancellationToken: cts.Token);
         Assert.Contains(tools, t => t.Name == "ping");
-    }
-
-    /// <summary>"1.2" and "1.2.0.0" are the same version; Version.Parse alone leaves unset parts at -1.</summary>
-    private static Version Pad(string v)
-    {
-        var p = Version.Parse(v);
-        return new Version(p.Major, Math.Max(p.Minor, 0), Math.Max(p.Build, 0), Math.Max(p.Revision, 0));
     }
 }
