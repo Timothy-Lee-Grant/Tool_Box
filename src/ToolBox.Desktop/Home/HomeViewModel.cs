@@ -196,10 +196,24 @@ public sealed class HomeViewModel : ObservableObject, IDisposable
         {
             conn = new HostUnavailable(ex.Message);
             status = null;
-            _post(() => ApplyPoll(conn, null, ct, failure: new AdminUnreachable(ex.Message)));
+            _post(() => ApplyPollSafely(conn, null, ct, new AdminUnreachable(ex.Message)));
             return;
         }
-        _post(() => ApplyPoll(conn, status, ct, failure: null));
+        _post(() => ApplyPollSafely(conn, status, ct, null));
+    }
+
+    /// <summary>An exception while applying a poll must not kill the app: show a banner and keep polling.</summary>
+    private void ApplyPollSafely(HostConnectionResult conn, AdminResult? status, CancellationToken ct, AdminResult? failure)
+    {
+        try
+        {
+            ApplyPoll(conn, status, ct, failure);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            SetBanner(BannerKind.Unreachable, "Tool_Box answered in a way this app couldn't handle", ex.GetType().Name + ": " + ex.Message);
+            MarkStale(_time.GetUtcNow());
+        }
     }
 
     private void ApplyPoll(HostConnectionResult conn, AdminResult? status, CancellationToken ct, AdminResult? failure)
@@ -209,9 +223,15 @@ public sealed class HomeViewModel : ObservableObject, IDisposable
 
         if (status is AdminOk<StatusDto> ok)
         {
+            if (!SyncRows(ok.Value, now))
+            {
+                SetBanner(BannerKind.Unreachable, "Tool_Box answered in a format this app doesn't understand",
+                    $"Likely a version mismatch (host {HostVersionText(ok.Value.Version)}). Restart the host from this app's version.");
+                MarkStale(now);
+                return;
+            }
             SetBanner(BannerKind.Connected, "Connected", null);
             if (!_starting) StartDetail = "";
-            SyncRows(ok.Value, now);
             return;
         }
 
@@ -231,6 +251,10 @@ public sealed class HomeViewModel : ObservableObject, IDisposable
                 break;
             case (_, AdminUnreachable r):
                 SetBanner(BannerKind.Unreachable, "Can't reach Tool_Box", r.Reason);
+                break;
+            case (_, AdminProblem { Problem.Code: ProblemInfo.UnreadableCode } p):
+                SetBanner(BannerKind.Unreachable, "Tool_Box answered in a format this app doesn't understand",
+                    $"Likely a version mismatch (host {HostVersionText(p.Problem.HostVersion)}). Restart the host from this app's version.");
                 break;
             case (_, AdminProblem p):
                 SetBanner(BannerKind.Unreachable, "Tool_Box answered with an error", $"HTTP {p.Problem.Status} {p.Problem.Title}");
@@ -258,14 +282,25 @@ public sealed class HomeViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void SyncRows(StatusDto status, DateTimeOffset now)
+    private static string HostVersionText(string? v) => string.IsNullOrWhiteSpace(v) ? "version unknown" : "version " + v;
+
+    /// <summary>
+    /// Brings <see cref="Rows"/> in line with the host. Never throws on missing or duplicate ids: such toolsets are
+    /// skipped and the method returns false so the caller can say the host is speaking a different dialect.
+    /// </summary>
+    private bool SyncRows(StatusDto status, DateTimeOffset now)
     {
-        var wanted = status.Toolsets.Values
-            .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+        var all = (status.Toolsets ?? []).Values.Where(t => t is not null).ToList();
+        var wanted = all
+            .Where(t => !string.IsNullOrEmpty(t.Id))
+            .GroupBy(t => t.Id, StringComparer.Ordinal)
+            .Select(g => g.First())
+            .OrderBy(t => t.Name ?? "", StringComparer.OrdinalIgnoreCase)
             .ThenBy(t => t.Id, StringComparer.Ordinal)
             .ToList();
+        bool clean = wanted.Count == all.Count;
 
-        var ids = wanted.Select(t => t.Id).ToHashSet();
+        var ids = wanted.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
         for (int i = Rows.Count - 1; i >= 0; i--)
             if (!ids.Contains(Rows[i].Id)) Rows.RemoveAt(i);
 
@@ -285,6 +320,7 @@ public sealed class HomeViewModel : ObservableObject, IDisposable
             row.Update(dto, now);
             row.IsStale = false;
         }
+        return clean;
     }
 
     private int IndexOf(string id)
