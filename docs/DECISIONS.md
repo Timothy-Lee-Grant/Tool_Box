@@ -302,3 +302,42 @@ Append-only. Each record: context → decision → consequences. Reversing a dec
 - **Tray (same PR):** closing the window hides it only when a tray icon exists (`CloseReason == WindowClosing`); app shutdown, OS shutdown and Cmd-Q still exit. With no tray the window closes and the app exits as before. Tray Quit quits the GUI and leaves the host running; tray Stop host shows the window, asks the same confirmation, then calls `StopHostAsync` and keeps the GUI alive.
 
 **Consequences:** `src/ToolBox.Desktop/Tray/` and its tests are in CODEOWNERS (naming rule: code that opens a connection). Linux is not a GUI target for now. A tray that reports success but is invisible (an unusual desktop) would leave a hidden app; only an exception from tray creation triggers the fallback.
+
+## ADR-031 — Paint renders with SkiaSharp (`SkiaSharp.NativeAssets.Linux.NoDependencies`); ImageSharp ruled out (2026-12-06)
+
+**Context:** P-A (#163, epic #162) chooses the image library for the Paint toolset before P-C builds on it. The choice has to hold for v2 textured brushes and v3 wet mixing (brainstorm 005 §4), not just v1 round strokes. A throwaway spike (draft PRs #171 and #172, both closed unmerged, never in `next`) ran six probes: **a** 50 % alpha round strokes, **b** multiply/overlay/screen, **c** a code-generated brush tip stamped along a curve with seeded jitter, **d** a soft-edged stroke, **e** a custom per-pixel blend, **f** raw pixel read/write, plus a 1000-stroke benchmark at 1000×1000 (warm-up, median of 5). CI run 47578521720; CI artifacts expire after 14 days, so the evidence is copied below.
+
+**Decision:** Use **SkiaSharp** (4.159 in the spike) with **`SkiaSharp.NativeAssets.Linux.NoDependencies`** on Linux. Rule out **ImageSharp**.
+
+**Why ImageSharp is ruled out**
+- **Build-time licence key.** `SixLabors.ImageSharp.Drawing` 3.x fails every Release build with `No Six Labors license found` unless a key or `sixlabors.lic` is provided. CI builds Release with `-warnaserror`, and we will not manage a key. We did not bypass the check.
+- **Conditional licence.** The Six Labors Split License depends on revenue and on how the consuming code is licensed. Recorded as a point against it, not analysed further.
+- **Capability (local run, not CI).** ImageSharp could only be built in Debug on one Linux machine, so its numbers are not repeatable measurements and none of its renders are in an artifact. In that run probes a–f all ran and the 1000-stroke benchmark took about 38 ms (Skia about 92 ms on the same machine). `LineCap.Round` was ignored on 2-point lines (flat ends); 3-point strokes got round caps. It has no shader language, so probe e was a managed per-pixel loop, which is weaker evidence for v3 mixing than a shader.
+
+**Evidence for SkiaSharp (CI, Release, SkiaSharp only)**
+
+| | Linux CI | macOS CI (arm64) | Windows CI | Docker |
+|---|---|---|---|---|
+| OS | Ubuntu 26.04, uid 1001 | macOS 26.7 | Windows 10.0.26100 | Ubuntu 24.04.5 (`aspnet:10.0`), uid 1654, no apt packages |
+| Loads, probes a–f | all ok | all ok | all ok | all ok |
+| 1000 strokes, 1000×1000 (median) | 308 ms | 85 ms | 146 ms | 89 ms |
+
+- Every OS is far under the 1 s bar. Probe e is a real SkSL `SKRuntimeEffect`, so a per-pixel blend for v3 is possible.
+- **Native size:** `libSkiaSharp` is about 12.5 MB (linux-x64), 13.3 MB (win-x64), 16.1 MB (osx); `SkiaSharp.dll` is 0.6 MB.
+- **PNG bytes:** Linux and Docker are byte-identical on every probe. Windows matches Linux except probe c (suspected floating-point differences in the jittered path; not confirmed). macOS differs on all rendering probes. Small anti-aliasing differences are accepted; tests must not compare hashes across OSes.
+- **Docker, non-root:** the runtime image is Ubuntu (glibc). `.NoDependencies` loads as `$APP_UID` with no apt packages, so **the real Dockerfile needs no change**. Native loading needs only readable `.so` files under `/app`, not root.
+- The Docker proof ran in two jobs (`build-and-test`, which produced the PNGs, and as an E2E-category test).
+
+![Probes a to e rendered by SkiaSharp on Linux CI: crossing 50 % strokes, blend modes, texture stamp, soft stroke, SkSL blend](images/paint-render-spike-skia.png)
+
+*Left to right: a strokes, b blend modes, c texture stamp, d soft stroke, e SkSL runtime effect (Skia, Linux CI).*
+
+**Native packages in a toolset (for S5, #161).** A native dependency is chosen at three levels: the NuGet package carries one native binary per RID, the `.NoDependencies` variant drops the system libraries (fontconfig) that a toolset without text does not need, and the Docker base image ultimately decides what can load (glibc vs musl, which apt packages exist). So a toolset that adds native code must be proven in the real image as the real user, not only on a developer machine. S5 should ask the same three questions of its own native package. See #161.
+
+**Consequences**
+- **Nothing ships in the Host from this issue.** P-C (#165) adds the SkiaSharp reference and the toolset skeleton. P-E uses it for rendering.
+- **Work for P-C (#165):**
+  1. Publish the Host per RID (`linux-x64` and `linux-arm64` for the multi-arch image) so the image does not carry every platform's native `libSkiaSharp` (the package ships all RIDs, about 150 MB that would never load).
+  2. `linux-arm64` native loading is **untested** (the spike ran x64 only, and the release workflow builds an arm64 image). P-C or P-G must prove it before relying on it.
+- Tests must not compare rendered bytes across OSes; compare within one OS, or by tolerance.
+- Adding SkiaSharp package versions touches `*.csproj`, which is a CODEOWNERS path, so P-C is high tier.
