@@ -42,7 +42,7 @@ flowchart LR
 Every run ends with a `## Session notes` comment. The next run reads it, so nothing depends on chat history.
 
 ## Approval
-Approval is a comment on the issue whose **first line starts with `APPROVED`** (written `@claude APPROVED ...` because runs start on `@claude`), authored by the repo owner. The agent checks `authorAssociation == OWNER`. A label never counts, because labels can be changed by agents. A new plan comment cancels earlier approvals, and approval covers only the steps it names.
+Approval is a comment on the issue whose **first line starts with `APPROVED`** (written `@claude APPROVED ...` because runs start on `@claude`), authored by the repo owner. The agent checks `authorAssociation == OWNER`. A label never counts, because labels can be changed by agents. A new plan comment cancels earlier approvals, and approval covers only the steps it names. For small Low-tier work, `@claude APPROVED fast-track` lets the agent discuss, plan and implement in one run; if the plan touches any High-tier path, the agent stops at the plan instead (see `CLAUDE.md`).
 
 ## Stages are labels
 | Label | What Claude may do |
