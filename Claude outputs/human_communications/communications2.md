@@ -111,104 +111,18 @@ If you want, the next round can walk through `BackgroundHostContractTests` and `
 
 
 
-1. Possible concern on my Linux computer:
-```
+1. I'm now trying to make sure that my understanding is correct about this project. So the host is going to be the server. Now that means that it is going to start up a server that is listening for requests. And now we are going to either have one of two separate things that we can have this server doing. The first one is that we are going to have it be communicating through standard input-output pipes. The second one is going to be communicating with it through HTTP. So let me go and investigate the input-output methodology first.
 
-timothy@timothy-System-Product-Name:~/Desktop/projects/Tool_Box$ TOOLBOX_Host__Path=$PWD/src/ToolBox.Host/bin/Debug/net10.0/ToolBox.Host dotnet run --project src/ToolBox.Desktop
-info: ToolBox.Voxel.VoxelViewerBroadcastService[0]
-      Voxel viewer listening on 127.0.0.1:8090 (path /voxel/)
-info: ToolBox.Host.ToolsetReconcilerService[0]
-      Enabled toolsets: basics, voxel
-info: Microsoft.Hosting.Lifetime[14]
-      Now listening on: http://127.0.0.1:8080
-info: Microsoft.Hosting.Lifetime[14]
-      Now listening on: http://127.0.0.1:8095
-info: Microsoft.Hosting.Lifetime[0]
-      Application started. Press Ctrl+C to shut down.
-info: Microsoft.Hosting.Lifetime[0]
-      Hosting environment: Production
-info: Microsoft.Hosting.Lifetime[0]
-      Content root path: /home/timothy/Desktop/projects/Tool_Box
-info: Microsoft.AspNetCore.Hosting.Diagnostics[1]
-      Request starting HTTP/1.1 GET http://127.0.0.1:8080/health - - -
-info: Microsoft.AspNetCore.Hosting.Diagnostics[1]
-      Request starting HTTP/1.1 GET http://127.0.0.1:8080/health - - -
-info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]
-      Executing endpoint 'HTTP: GET /health'
-info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]
-      Executing endpoint 'HTTP: GET /health'
-info: Microsoft.AspNetCore.Http.Result.OkObjectResult[1]
-      Setting HTTP status code 200.
-info: Microsoft.AspNetCore.Http.Result.OkObjectResult[1]
-      Setting HTTP status code 200.
-info: Microsoft.AspNetCore.Http.Result.OkObjectResult[3]
-      Writing value of type '<>f__AnonymousType7`6' as Json.
-info: Microsoft.AspNetCore.Http.Result.OkObjectResult[3]
-      Writing value of type '<>f__AnonymousType7`6' as Json.
-info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]
-      Executed endpoint 'HTTP: GET /health'
-info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]
-      Executed endpoint 'HTTP: GET /health'
-info: Microsoft.AspNetCore.Hosting.Diagnostics[2]
-      Request finished HTTP/1.1 GET http://127.0.0.1:8080/health - 200 - application/json;+charset=utf-8 269.6177ms
-info: Microsoft.AspNetCore.Hosting.Diagnostics[2]
-      Request finished HTTP/1.1 GET http://127.0.0.1:8080/health - 200 - application/json;+charset=utf-8 271.1727ms
-info: Microsoft.AspNetCore.Hosting.Diagnostics[1]
-      Request starting HTTP/1.1 GET http://127.0.0.1:8095/api/v1/status - - -
-info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]
-      Executing endpoint 'HTTP: GET /api/v1/status'
-info: Microsoft.AspNetCore.Http.Result.OkObjectResult[1]
-      Setting HTTP status code 200.
-info: Microsoft.AspNetCore.Http.Result.OkObjectResult[3]
-      Writing value of type '<>f__AnonymousType1`6' as Json.
-info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]
-      Executed endpoint 'HTTP: GET /api/v1/status'
-info: Microsoft.AspNetCore.Hosting.Diagnostics[2]
-      Request finished HTTP/1.1 GET http://127.0.0.1:8095/api/v1/status - 200 - application/json;+charset=utf-8 38.5605ms
-info: Microsoft.AspNetCore.Hosting.Diagnostics[1]
-      Request starting HTTP/1.1 GET http://127.0.0.1:8080/health - - -
-info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]
-      Executing endpoint 'HTTP: GET /health'
-info: Microsoft.AspNetCore.Http.Result.OkObjectResult[1]
-      Setting HTTP status code 200.
-info: Microsoft.AspNetCore.Http.Result.OkObjectResult[3]
-      Writing value of type '<>f__AnonymousType7`6' as Json.
-info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]
-      Executed endpoint 'HTTP: GET /health'
-info: Microsoft.AspNetCore.Hosting.Diagnostics[2]
-      Request finished HTTP/1.1 GET http://127.0.0.1:8080/health - 200 - application/json;+charset=utf-8 11.9084ms
-info: Microsoft.AspNetCore.Hosting.Diagnostics[1]
-      Request starting HTTP/1.1 GET http://127.0.0.1:8095/api/v1/status - - -
-info: Microsoft.AspNetCore.Routing.EndpointMiddleware[0]
-      Executing endpoint 'HTTP: GET /api/v1/status'
-info: Microsoft.AspNetCore.Http.Result.OkObjectResult[1]
-      Setting HTTP status code 200.
-info: Microsoft.AspNetCore.Http.Result.OkObjectResult[3]
-      Writing value of type '<>f__AnonymousType1`6' as Json.
-info: Microsoft.AspNetCore.Routing.EndpointMiddleware[1]
-      Executed endpoint 'HTTP: GET /api/v1/status'
-info: Microsoft.AspNetCore.Hosting.Diagnostics[2]
-      Request finished HTTP/1.1 GET http://127.0.0.1:8095/api/v1/status - 200 - application/json;+charset=utf-8 2.2820ms
-Unhandled exception. System.ArgumentOutOfRangeException: Index must be within the bounds of the List. (Parameter 'index')
-   at System.Collections.Generic.List`1.Insert(Int32 index, T item)
-   at System.Collections.ObjectModel.ObservableCollection`1.MoveItem(Int32 oldIndex, Int32 newIndex)
-   at ToolBox.Desktop.Home.HomeViewModel.SyncRows(StatusDto status, DateTimeOffset now) in /home/timothy/Desktop/projects/Tool_Box/src/ToolBox.Desktop/Home/HomeViewModel.cs:line 282
-   at ToolBox.Desktop.Home.HomeViewModel.ApplyPoll(HostConnectionResult conn, AdminResult status, CancellationToken ct, AdminResult failure) in /home/timothy/Desktop/projects/Tool_Box/src/ToolBox.Desktop/Home/HomeViewModel.cs:line 214
-   at ToolBox.Desktop.Home.HomeViewModel.<>c__DisplayClass65_0.<PollOnceAsync>b__0() in /home/timothy/Desktop/projects/Tool_Box/src/ToolBox.Desktop/Home/HomeViewModel.cs:line 202
-   at Avalonia.Threading.DispatcherOperation.InvokeCore()
-   at Avalonia.Threading.CulturePreservingExecutionContext.CallbackWrapper(Object obj)
-   at System.Threading.ExecutionContext.RunInternal(ExecutionContext executionContext, ContextCallback callback, Object state)
---- End of stack trace from previous location ---
-   at System.Threading.ExecutionContext.RunInternal(ExecutionContext executionContext, ContextCallback callback, Object state)
-   at Avalonia.Threading.DispatcherOperation.Execute()
-   at Avalonia.Threading.Dispatcher.ExecuteJobsCore(Boolean fromExplicitBackgroundProcessingCallback)
-   at Avalonia.X11.X11PlatformThreading.RunLoop(CancellationToken cancellationToken)
-   at Avalonia.Threading.DispatcherFrame.Run(IControlledDispatcherImpl impl)
-   at Avalonia.Threading.Dispatcher.PushFrame(DispatcherFrame frame)
-   at Avalonia.Threading.Dispatcher.MainLoop(CancellationToken cancellationToken)
-   at Avalonia.Controls.ApplicationLifetimes.ClassicDesktopStyleApplicationLifetime.StartCore(String[] args)
-   at Avalonia.Controls.ApplicationLifetimes.ClassicDesktopStyleApplicationLifetime.Start(String[] args)
-   at Avalonia.ClassicDesktopStyleApplicationLifetimeExtensions.StartWithClassicDesktopLifetime(AppBuilder builder, String[] args, Action`1 lifetimeBuilder)
-   at ToolBox.Desktop.Program.Main(String[] args) in /home/timothy/Desktop/projects/Tool_Box/src/ToolBox.Desktop/Program.cs:line 32
-timothy@timothy-System-Product-Name:~/Desktop/projects/Tool_Box$ 
-```
+I know that this is going to be the one which the agent is going to start up as a child process, and that is how the agent is going to be able to communicate with it through the standard input-output. And so what I'm imagining is that we are going to need to edit the file, which is inside of the agent configurations, and tell it to point to a specific DLL, which is this host. And now that is how the host is going to be started up. And so the host is going to be a child process of the parent process, which is the terminal Claude process. And so now what is going to happen is that because we are going and communicating with it through standard input and output, Claude executable knows that this is an MCP server, and that means that it knows how to communicate with it. So it is going to start up and ask this MCP server through the input-output pipe for the tools that are provided by this MCP server. And my host, which was just started, is going to respond back with all of the tools and the descriptions. So in this case, there are no sockets and there are no ports or anything to do with that because we are using pipes. 
+
+Now for the HTTP, this is going to be a normal server. And now I'm realizing that I know how we do servers for HTTP because we can just use Kestrel. But for the input-output method, we are still going to be a server. And so now we need to be a server for the specific input-output methodology. And I think that's what's going on when we are doing the with stdio server transport, registering that to the services. And so we're just using a pre-built-in library that will cause our application to act as a server for the input-output. But anyways, so the HTTP method is going to be a normal Kestrel service, and we're still going to need to do all of the more complex things for the HTTP, because that's what I'm seeing with all of this lock and all of these other configuration things like background mode and all of that. I think the reason why we didn't need to do that with the input output was because it is going to be started by the agent application process. And so we didn't need to worry about synchronization and all of this. But now, for the HTTP, this is going to be fundamentally different. So let me think about how and why it is going to be different.
+
+The HTTP seems to be able to take in background or not background. And I know that that is a flag that I can set. And I'm trying to figure out what the advantage to having background on or off is and why we need that. And because we're using locks, I am obviously guessing that this is going to be something to do with synchronization. Now, I don't know if we are doing a in-process synchronization or if we are trying to do synchronization across multiple different processes, like trying to be able to make sure that we don't edit that same file. But anyways, I know that this means, and I know from the development as I was going along, that we are able to have multiple different hosts start up. And I guess that also makes sense if we have agents that start the host up. And so now we can have multiple different hosts, and all of those are their own application process. And so essentially I am just having multiple different servers all running on my computer. Now, I guess that is fine if I'm using pipes, but now let me think about the case that I am using HTTP, because that is going to use the sockets, and I know that I am going to need to not have any conflicts.
+
+So if I am listening on a specific IP address and port, and then I am going to accept as things send me HTTP requests, that does indicate that there should only be one host application alive at a single time running on my machine. That is using the HTTP. Because otherwise I think it would be a conflict. But it's okay because we can have one single host, and then as all of the requests come in, it just dynamically assigns a ephemeral port to process that particular request that is coming in. But I want to make sure that I am thinking about this correct, that there's only going to be one HTTP host application running at a time. And how do we enforce that? And what does the background mean? 
+
+And I also know that I am publishing within Docker as well. So there seems to be 3 separate methodologies by which I am able to interact with this project. I want to verify that it is 3 separate ways, and only 3 separate ways, so there's not another one that I'm missing. So the first way is just by giving the DLL to the agent configuration so that it starts it up and communicates with it through standard input and output, and that is able to be started up as many times as needed. And so I can have multiple instances of those. The second method is that I start the host on my own machine and it's running. Then my agent is going to communicate with it through HTTP, and I'm realizing that I don't really know how we register it at that point. But then the third way is that we are going to have Docker, and so I am going to have a container running on my local machine, and this container is going to be running my program, but if it is inside of the Docker, it needs to know that it's inside of Docker and bind to all of the ports and not loop back, because Docker will reject anything that's coming from outside from loopback. So it needs to have some way to determine and know that it's in Docker and choose that configuration. But I have no idea how it's knowing or choosing. I'm going to guess that it's environment variables. So if I have my Docker running and it's listening on all ports, then I need to register my MCP server host application to Claude in a different way, but it's also going to be using HTTP. So I need to tell it that information, and then it can communicate with it.
+
+I am seeing that the viewer is a folder which is not even in my source folder. And so I am now thinking about how this is invoked, because I know that my tools are going to be instantiated by registering the service, and then the framework is going to start it. And so we have the host application that starts up, registers the tools, and that's how those are going to be instantiated. And one of those tools is Voxel World. So I'm guessing that all of that is going to be automatically created and instantiated when we enable that tool. But then the viewer is just going to be the user's way of being able to tap into that world which is already there and view it. So it is not creating the world itself, it's just a way to look at it. But now that I actually see this HTML file, I do see that it is going to have things such as clear world, but maybe that just means that it's going to be doing the rendering, so maybe it is completely passive. But then also that brings up a question of how the user is even going to be able to go into and utilize this index.html file, because they're probably not going to go into the code, right click it, and then open with a live server. So I'm trying to figure out how that would even be accomplished and how the user would interact with it.
+
+Now, this thing which is called the core, that is just a library that exposes common functionality which is going to want to be used throughout all of the different applications or services. I'm not exactly sure why we separated and need the core as something separate and what that's exactly doing. 
