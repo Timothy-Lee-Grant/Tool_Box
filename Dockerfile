@@ -16,10 +16,23 @@ COPY src/ToolBox.Host/ToolBox.Host.csproj        src/ToolBox.Host/
 COPY src/ToolSets/ToolBox.Basics/ToolBox.Basics.csproj src/ToolSets/ToolBox.Basics/
 COPY src/ToolSets/ToolBox.Voxel/ToolBox.Voxel.csproj   src/ToolSets/ToolBox.Voxel/
 COPY src/ToolSets/ToolBox.Embedded/ToolBox.Embedded.csproj src/ToolSets/ToolBox.Embedded/
-RUN dotnet restore src/ToolBox.Host/ToolBox.Host.csproj
+COPY src/ToolSets/ToolBox.Paint/ToolBox.Paint.csproj   src/ToolSets/ToolBox.Paint/
+
+# ADR-031/033: the SkiaSharp NuGet package carries a native libSkiaSharp for EVERY platform (~150 MB
+# that would never load). Publishing for one runtime identifier keeps only that platform's binary, so
+# the image carries one. TARGETARCH is set by buildx (amd64 or arm64) and defaults to the build
+# machine's architecture for a plain `docker build`. --no-self-contained keeps the aspnet base image.
+ARG TARGETARCH
+RUN case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
+      amd64) echo linux-x64 > /rid ;; \
+      arm64) echo linux-arm64 > /rid ;; \
+      *) echo "unsupported TARGETARCH '${TARGETARCH}'" >&2; exit 1 ;; \
+    esac
+RUN dotnet restore src/ToolBox.Host/ToolBox.Host.csproj -r "$(cat /rid)"
 
 COPY src/ ./src/
-RUN dotnet publish src/ToolBox.Host/ToolBox.Host.csproj -c Release -o /app --no-restore
+RUN dotnet publish src/ToolBox.Host/ToolBox.Host.csproj -c Release -o /app --no-restore \
+    -r "$(cat /rid)" --no-self-contained
 
 # ---------- runtime stage ----------
 # aspnet:10.0 per plan 002 Stage 2 Q3: boring, correct, ~110MB.

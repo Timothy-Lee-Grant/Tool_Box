@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Shared settings come from Directory.Build.props -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\ToolBox.Core\ToolBox.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Same reasons as the other toolsets: the IMcpServerBuilder registration extension. -->
+    <PackageReference Include="ModelContextProtocol" Version="1.4.1" />
+    <!-- ADR-031: SkiaSharp renders; .NoDependencies drops the system libraries (fontconfig) a
+         text-free toolset does not need. Nothing renders until P-E; it is referenced now so the
+         native binary is proven in the real Docker image early. -->
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
+  </ItemGroup>
+
+</Project>

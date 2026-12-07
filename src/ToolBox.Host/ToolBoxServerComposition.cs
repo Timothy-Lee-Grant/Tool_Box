@@ -81,6 +81,8 @@ internal static class ToolBoxServerComposition
         // Re-reads desired state on every trigger (#32 step 7), reusing #31's store and resolution.
         services.AddSingleton(new DesiredRosterSource(store, configuration, catalog.Entries, registry, resolution, settingsWarned));
         services.TryAddSingleton(TimeProvider.System);
+        // Lets a running toolset read its own settings per call (ADR-033).
+        services.AddSingleton<IToolsetSettingsSource>(sp => new RosterSettingsSource(sp.GetRequiredService<DesiredRosterSource>()));
 
         // Resolves ServerInfoProvider at startup so its uptime clock starts with the host, not with
         // the first /health or server_info call. Registered before the reconciler so it runs first.

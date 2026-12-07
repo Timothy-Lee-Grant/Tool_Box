@@ -45,6 +45,20 @@ A live-buildable voxel world (plan 003). Tools describe *form*, not coordinates 
 - **The agent cannot see the build.** A companion `BackgroundService` broadcasts world changes over a WebSocket (one fixed port, 8090 by default, loopback-only unless `Ports:Viewer:Address` is `0.0.0.0` — ADR-012, ADR-016; if the port is taken the viewer is reported as unavailable in `/health` `components` and the tools keep working) to a browser viewer (`viewer/index.html`) — but that channel is one-directional, server → browser, for human eyes only. The only feedback a tool call itself returns is the text above; there is no image or vision loop back to the model. Reachable at `ws://localhost:8090/voxel/` (or `127.0.0.1`) when run directly on a host, or at `ws://<published-host>:8090/voxel/` once a container sets the viewer address to `0.0.0.0` and publishes that port (a separate, deliberate exposure decision from the MCP endpoint's — ADR-012, ADR-016). Ports and the `/health` shape: `docs/ARCHITECTURE.md` §4.
 - The viewer works identically regardless of which MCP transport the Host is running (stdio or HTTP) — it is not part of the MCP wire at all, just infrastructure the toolset brings with it (ADR-010).
 
+## Toolset: Paint
+
+A canvas an agent paints on with strokes (epic #162). **No tools yet:** the canvas model arrives in P-D, rendering in P-E and the viewer in P-F. Off by default (opt in with `TOOLBOX_TOOLSETS=basics,paint` or the GUI switch).
+
+Settings (admin `PUT /api/v1/toolsets/paint/settings`, whole-object replace, a missing key means the default; unknown keys, non-integers and out-of-range values are rejected with 400 `invalid-settings`; read per call, so a change applies to the next call and never trims an existing painting):
+
+| Key | Default | Minimum | Ceiling (compiled in) |
+|---|---|---|---|
+| `canvasWidth` | 1024 | 64 | 4096 |
+| `canvasHeight` | 1024 | 64 | 4096 |
+| `maxStrokes` | 10000 | 1 | 100000 |
+| `maxPointsPerStroke` | 2000 | 2 | 20000 |
+| `maxImagePixels` | 1048576 | 4096 | 16777216 |
+
 ## Enabling toolsets
 
 The Host registers every toolset but starts only the *enabled* ones; a disabled toolset's tools are hidden from `tools/list`, a call to one returns `toolset 'x' is off`, and its background services (e.g. the Voxel viewer on 8090) never run (ADR-018).
