@@ -47,6 +47,12 @@ internal static class ToolBoxServerComposition
         }
 
         var catalog = ToolBoxCatalog.Create();
+        // Bad stored settings never stop the host: invalid keys are dropped with one warning (ADR-032).
+        var settingsWarned = new HashSet<string>();
+        if (loaded.Status == DesiredStateLoadStatus.Ok)
+            SettingsChecks.SanitizeLoaded(loaded.State,
+                catalog.Entries.ToDictionary(e => e.Id, StringComparer.OrdinalIgnoreCase),
+                Console.Error.WriteLine, settingsWarned);
         var resolution = EnabledResolution.Resolve(configuration, loaded.State, catalog.Entries.Select(e => e.Id));
         foreach (var id in resolution.UnknownIds)
         {
@@ -73,7 +79,7 @@ internal static class ToolBoxServerComposition
             TimeProvider.System));
 
         // Re-reads desired state on every trigger (#32 step 7), reusing #31's store and resolution.
-        services.AddSingleton(new DesiredRosterSource(store, configuration, catalog.Entries, registry, resolution));
+        services.AddSingleton(new DesiredRosterSource(store, configuration, catalog.Entries, registry, resolution, settingsWarned));
         services.TryAddSingleton(TimeProvider.System);
 
         // Resolves ServerInfoProvider at startup so its uptime clock starts with the host, not with
