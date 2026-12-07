@@ -53,6 +53,18 @@ internal sealed class AdminWriteService
         return canonical.Length == 0 ? AdminProblems.UnknownToolset(id) : null;
     }
 
+    /// <summary>
+    /// Runs the toolset's settings validator before anything is written. 400 <c>invalid-settings</c> when it objects,
+    /// 500 <c>settings-validator-failed</c> when it throws (the host stays up); null means go on. No validator = accept.
+    /// </summary>
+    public IResult? CheckSettingsValid(string canonical, IReadOnlyDictionary<string, JsonElement> settings)
+    {
+        if (!_roster.TryGetEntry(canonical, out var entry)) return null;
+        SettingsCheck check = SettingsChecks.Run(entry, settings);
+        if (check.Threw) return AdminProblems.SettingsValidatorFailed(check.ThrewType!);
+        return check.Errors.Count > 0 ? AdminProblems.InvalidSettings(check.Errors) : null;
+    }
+
     public Task<IResult> SetEnabledAsync(string canonicalId, bool enabled, CancellationToken ct) =>
         MutateAsync(canonicalId, intent =>
         {

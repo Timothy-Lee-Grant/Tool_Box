@@ -254,11 +254,11 @@ Per request, in order:
 | `GET /api/v1/status` | `status`, `version`, `uptime`, `components`, `desiredState {status, path, reason}`, and a `toolsets` map |
 | `GET /api/v1/toolsets`, `GET /api/v1/toolsets/{id}` | Per toolset: `desired`, `effective`, `actual` (`off`, `starting`, `on`, `stopping`, `failed`), `reason`, `pinnedBy`, `settings` (the last three omitted when null), then `id`, `name`, `description` (always present; #134). The metadata comes from `ToolsetCatalog`, the registry of what exists, which holds Id + Name + Description together; `/health` does not carry it. The PUT responses' `toolset` object has the same shape |
 | `PUT /api/v1/toolsets/{id}/enabled` | Body `{"enabled": bool}`; 202; 409 `pinned-by-env` when `TOOLBOX_TOOLSETS` pins it |
-| `PUT /api/v1/toolsets/{id}/settings` | Body is a JSON object that replaces the toolset's settings; 202; allowed on a pinned toolset |
+| `PUT /api/v1/toolsets/{id}/settings` | Body is a JSON object that replaces the toolset's settings; 202; allowed on a pinned toolset. 400 `invalid-settings` (with `errors: [{key, message}]` and a readable `detail`) when the toolset's own validator objects; 500 `settings-validator-failed` if that validator throws (ADR-032) |
 | `POST /api/v1/reconcile` | Requests a reconcile; no write; 202 |
 | `POST /api/v1/token/rotate` | Replaces the token file; 204, no body; the old token stops working at once |
 
-The admin API is the single writer of the desired-state file (ADR-017). Every write is one critical section under `AdminWriteService`'s lock: validate (404 unknown id, 409 pin, 400 body) → `Load` → change one toolset → `Save` → `RequestReconcile()` → 202. The 202 body describes the state just saved, because `DesiredRosterSource`'s cached view is stale until the reconciler loop refreshes. Errors are `application/problem+json` with a stable `code` (ADR-020). The routes are not MCP tools (decision 7), and `/health` on the MCP port still shows neither `settings` nor `pinnedBy`.
+The admin API is the single writer of the desired-state file (ADR-017). Every write is one critical section under `AdminWriteService`'s lock: validate (404 unknown id, 409 pin, 400 body, 400 settings via the catalog entry's optional `ValidateSettings`, ADR-032) → `Load` → change one toolset → `Save` → `RequestReconcile()` → 202. The 202 body describes the state just saved, because `DesiredRosterSource`'s cached view is stale until the reconciler loop refreshes. Errors are `application/problem+json` with a stable `code` (ADR-020). The routes are not MCP tools (decision 7), and `/health` on the MCP port still shows neither `settings` nor `pinnedBy`.
 
 ```mermaid
 flowchart LR
@@ -267,6 +267,23 @@ flowchart LR
   A -->|"3 RequestReconcile<br/>4 202 + resolved view"| R[Reconciler]
   R --> B[ToolsetStatusBoard]
   B -->|read| A
+```
+
+**Settings validation (ADR-032), Before → After.** A toolset's catalog entry may carry a `ValidateSettings` delegate. The PUT runs it before anything is written, and the roster runs it on load, where invalid or unknown keys are dropped one by one with a single warning instead of failing.
+
+```mermaid
+flowchart LR
+  subgraph Before
+    P1[PUT settings] --> O1{is object?} --> W1[Save]
+    L1[Load file] --> R1[Roster]
+  end
+  subgraph After
+    P2[PUT settings] --> O2{is object?} --> V2{"entry.ValidateSettings"}
+    V2 -->|errors| E2["400 invalid-settings"]
+    V2 -->|throws| X2["500 settings-validator-failed"]
+    V2 -->|ok or no validator| W2[Save]
+    L2[Load file] --> S2["drop bad keys, warn once"] --> R2[Roster]
+  end
 ```
 
 The token is 32 random bytes (base64url) in `<LocalApplicationData>/ToolBox/admin-token` (mode 0600, directory 0700 on Unix; override `Admin:TokenPath` / `TOOLBOX_Admin__TokenPath`). Comparison hashes both sides with SHA-256 then `FixedTimeEquals`. Replacing the file by hand also rotates the token with no restart. The container sets the path under `/tmp/toolbox` because its user cannot write `/app`.- Desired-state file path: `Desired:Path` (env `TOOLBOX_Desired__Path`), default `LocalApplicationData/ToolBox/desired-state.json`. Not a port, but the other deployment key the Host reads at startup (ADR-017).

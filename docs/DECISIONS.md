@@ -302,3 +302,56 @@ Append-only. Each record: context → decision → consequences. Reversing a dec
 - **Tray (same PR):** closing the window hides it only when a tray icon exists (`CloseReason == WindowClosing`); app shutdown, OS shutdown and Cmd-Q still exit. With no tray the window closes and the app exits as before. Tray Quit quits the GUI and leaves the host running; tray Stop host shows the window, asks the same confirmation, then calls `StopHostAsync` and keeps the GUI alive.
 
 **Consequences:** `src/ToolBox.Desktop/Tray/` and its tests are in CODEOWNERS (naming rule: code that opens a connection). Linux is not a GUI target for now. A tray that reports success but is invisible (an unusual desktop) would leave a hidden app; only an exception from tray creation triggers the fallback.
+
+## ADR-031 — Paint renders with SkiaSharp (`SkiaSharp.NativeAssets.Linux.NoDependencies`); ImageSharp ruled out (2026-12-06)
+
+**Context:** P-A (#163, epic #162) chooses the image library for the Paint toolset before P-C builds on it. The choice has to hold for v2 textured brushes and v3 wet mixing (brainstorm 005 §4), not just v1 round strokes. A throwaway spike (draft PRs #171 and #172, both closed unmerged, never in `next`) ran six probes: **a** 50 % alpha round strokes, **b** multiply/overlay/screen, **c** a code-generated brush tip stamped along a curve with seeded jitter, **d** a soft-edged stroke, **e** a custom per-pixel blend, **f** raw pixel read/write, plus a 1000-stroke benchmark at 1000×1000 (warm-up, median of 5). CI run 47578521720; CI artifacts expire after 14 days, so the evidence is copied below.
+
+**Decision:** Use **SkiaSharp** (4.159 in the spike) with **`SkiaSharp.NativeAssets.Linux.NoDependencies`** on Linux. Rule out **ImageSharp**.
+
+**Why ImageSharp is ruled out**
+- **Build-time licence key.** `SixLabors.ImageSharp.Drawing` 3.x fails every Release build with `No Six Labors license found` unless a key or `sixlabors.lic` is provided. CI builds Release with `-warnaserror`, and we will not manage a key. We did not bypass the check.
+- **Conditional licence.** The Six Labors Split License depends on revenue and on how the consuming code is licensed. Recorded as a point against it, not analysed further.
+- **Capability (local run, not CI).** ImageSharp could only be built in Debug on one Linux machine, so its numbers are not repeatable measurements and none of its renders are in an artifact. In that run probes a–f all ran and the 1000-stroke benchmark took about 38 ms (Skia about 92 ms on the same machine). `LineCap.Round` was ignored on 2-point lines (flat ends); 3-point strokes got round caps. It has no shader language, so probe e was a managed per-pixel loop, which is weaker evidence for v3 mixing than a shader.
+
+**Evidence for SkiaSharp (CI, Release, SkiaSharp only)**
+
+| | Linux CI | macOS CI (arm64) | Windows CI | Docker |
+|---|---|---|---|---|
+| OS | Ubuntu 26.04, uid 1001 | macOS 26.7 | Windows 10.0.26100 | Ubuntu 24.04.5 (`aspnet:10.0`), uid 1654, no apt packages |
+| Loads, probes a–f | all ok | all ok | all ok | all ok |
+| 1000 strokes, 1000×1000 (median) | 308 ms | 85 ms | 146 ms | 89 ms |
+
+- Every OS is far under the 1 s bar. Probe e is a real SkSL `SKRuntimeEffect`, so a per-pixel blend for v3 is possible.
+- **Native size:** `libSkiaSharp` is about 12.5 MB (linux-x64), 13.3 MB (win-x64), 16.1 MB (osx); `SkiaSharp.dll` is 0.6 MB.
+- **PNG bytes:** Linux and Docker are byte-identical on every probe. Windows matches Linux except probe c (suspected floating-point differences in the jittered path; not confirmed). macOS differs on all rendering probes. Small anti-aliasing differences are accepted; tests must not compare hashes across OSes.
+- **Docker, non-root:** the runtime image is Ubuntu (glibc). `.NoDependencies` loads as `$APP_UID` with no apt packages, so **the real Dockerfile needs no change**. Native loading needs only readable `.so` files under `/app`, not root.
+- The Docker proof ran in two jobs (`build-and-test`, which produced the PNGs, and as an E2E-category test).
+
+![Probes a to e rendered by SkiaSharp on Linux CI: crossing 50 % strokes, blend modes, texture stamp, soft stroke, SkSL blend](images/paint-render-spike-skia.png)
+
+*Left to right: a strokes, b blend modes, c texture stamp, d soft stroke, e SkSL runtime effect (Skia, Linux CI).*
+
+**Native packages in a toolset (for S5, #161).** A native dependency is chosen at three levels: the NuGet package carries one native binary per RID, the `.NoDependencies` variant drops the system libraries (fontconfig) that a toolset without text does not need, and the Docker base image ultimately decides what can load (glibc vs musl, which apt packages exist). So a toolset that adds native code must be proven in the real image as the real user, not only on a developer machine. S5 should ask the same three questions of its own native package. See #161.
+
+**Consequences**
+- **Nothing ships in the Host from this issue.** P-C (#165) adds the SkiaSharp reference and the toolset skeleton. P-E uses it for rendering.
+- **Work for P-C (#165):**
+  1. Publish the Host per RID (`linux-x64` and `linux-arm64` for the multi-arch image) so the image does not carry every platform's native `libSkiaSharp` (the package ships all RIDs, about 150 MB that would never load).
+  2. `linux-arm64` native loading is **untested** (the spike ran x64 only, and the release workflow builds an arm64 image). P-C or P-G must prove it before relying on it.
+- Tests must not compare rendered bytes across OSes; compare within one OS, or by tolerance.
+- Adding SkiaSharp package versions touches `*.csproj`, which is a CODEOWNERS path, so P-C is high tier.
+
+## ADR-032 — Host-side settings validation: an optional delegate on the catalog entry (2026-12-07)
+
+*Amends ADR-017 ("per-toolset setting validation is deferred") and ADR-020 (adds two error codes).*
+
+**Context:** Settings are an opaque `Dictionary<string, JsonElement>` (ADR-017, ADR-003), and the admin PUT only checked "is an object". Paint (#165) is the first toolset with real limits that a typo must not be able to remove. Options compared on the issue: (A) a delegate on `ToolsetCatalogEntry`, (B) a validator service in DI, (C) JSON Schema, (D) validate only at `StartAsync`.
+**Decision:** (A).
+- `ToolsetCatalogEntry` gets an optional last member `ValidateSettings: Func<IReadOnlyDictionary<string, JsonElement>, IReadOnlyList<SettingsError>>?` and Core gets `SettingsError(Key, Message)`. Null means "accept anything", so Basics, Voxel and Embedded are unchanged. It is plain data in and out with no DI, so it runs for a toolset that is switched off. Rejected: B (the admin path would resolve services for a toolset that may be off), C (a new schema package, more than one toolset needs), D (fails late and marks the toolset `Failed`).
+- **PUT rejects.** Order: unknown id 404, body shape 400 `invalid-body`, settings 400 `invalid-settings`, then write. The 400 carries `errors: [{key, message}]` for programs and a readable `detail` (`key: message; ...`, at most 5 entries, each message capped, then "…and N more") because the GUI editor shows title + detail only. Unknown keys are errors. The PUT still replaces the whole object, and a missing key means "default", so a validator checks only what is present.
+- **Load falls back per key.** When the file holds invalid or unknown keys, only those keys are dropped, with one warning that names the keys (never the values), and the valid keys are kept. If the validator still objects after the drop (a cross-key rule), that toolset's whole settings are treated as defaults. The file is never rewritten, and each distinct warning is logged once, not on every reconcile.
+- **A throwing validator never crashes the host.** On load, the toolset's stored settings are treated as invalid (defaults) with one warning naming the exception type only. On PUT it is 500 `settings-validator-failed` (type only, nothing written).
+- **Code ceilings (for toolsets).** A setting may lower a limit or raise it up to a ceiling compiled into the toolset, so a settings typo cannot remove a guard against unbounded growth. Paint's step applies this.
+**Consequences:** `ToolsetCatalogEntry` is a positional record, so the new optional parameter is source-compatible but not binary-compatible (no other consumers in this repo). Validators run on every roster refresh, so they must be cheap and pure. No toolset has a validator yet; Paint adds the first in the next step, together with a way for a running toolset to read its settings per call.
+

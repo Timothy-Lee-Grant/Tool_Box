@@ -112,6 +112,18 @@ public sealed class AdminClientTests : IDisposable
     }
 
     [Fact]
+    public async Task Status_without_toolset_ids_is_Problem_with_the_host_version()
+    {
+        using var client = Client(StubHandler.Always(HttpStatusCode.OK,
+            """{"status":"ok","version":"0.9-old","uptime":"00:00:01","toolsets":{"a":{"name":"Alpha","description":"","desired":true,"effective":true,"actual":"on"}}}""",
+            "application/json"));
+
+        var problem = Assert.IsType<AdminProblem>(await client.GetStatusAsync(Ct));
+        Assert.Equal(ProblemInfo.UnreadableCode, problem.Problem.Code);
+        Assert.Equal("0.9-old", problem.Problem.HostVersion);
+    }
+
+    [Fact]
     public async Task Unparseable_200_body_is_Problem_not_Ok()
     {
         using var client = Client(StubHandler.Always(HttpStatusCode.OK, "<html>nope</html>", "text/html"));
