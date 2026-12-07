@@ -47,6 +47,11 @@ Timothy Grant's MCP server platform, built to learn what a software engineer at 
 ## Approval and autonomy (epic #84)
 **What counts as approval:** a comment on the issue whose first line starts with `APPROVED` (the comment is written `@claude APPROVED ...` because runs start on `@claude`), authored by an owner. Verify with `gh issue view <n> --json comments` and `authorAssociation == OWNER`; a label never counts, since labels can be changed by agents. "Not approved", or "approved" in the middle of a sentence, does not count. A new plan comment cancels earlier approvals. Approval covers only the steps it names.
 
+**Fast-track (Low tier only):** a comment from an owner whose first line starts with `APPROVED fast-track` (written `@claude APPROVED fast-track`) lets you discuss, plan and implement in one run, whatever the issue's `stage-*` label says. Verify it exactly like any other approval.
+- Write the discussion and the plan into the session notes, as stages 2 and 3 would, so the issue keeps the full record.
+- Check the risk tier **before pushing**. If the plan or the diff touches any High-tier path (see **Risk tiers**), fast-track does not apply: post the plan, add `needs-timothy`, and stop until a normal `APPROVED` arrives.
+- Otherwise finish like any approved step: one PR into `next`, auto-merge, stop.
+
 **After approval, do the approved step end to end, without further clicks from Timothy:** implement, push, open the PR into `next` (`gh pr create --base next`), then enable auto-merge, then stop.
 - Auto-merge is only ever `gh pr merge --auto --squash <n>`, only when the PR base is `next`. Never merge immediately, never use `--admin`, never enable it on a PR whose base isn't `next`.
 - If CI fails on your PR, fix it and push. If your merge turned `next` red, fix or revert it in the same run.
@@ -63,6 +68,7 @@ Timothy Grant's MCP server platform, built to learn what a software engineer at 
 | High | everything in `.github/CODEOWNERS` (workflows, `CLAUDE.md`, `.claude/`, `docs/DECISIONS.md`, Docker files, `.dockerignore`, package versions and `*.csproj`, `scripts/`, `Program.cs`, `ToolBoxHttpApp.cs`, `Ports/`, guards, auth and admin code, plane separation, and the tests of those) | open the PR, enable auto-merge as usual, add `needs-timothy`, and stop; GitHub blocks the merge until Timothy's code-owner review, so his approval is the single click (dismiss-stale covers later pushes) |
 
 **A high-risk path in the plan or in the diff means the high tier**, even if the issue looks low-risk. **Naming rule:** code that enforces a security boundary (guards, auth, the admin plane, bind addresses, middleware ordering) must match a CODEOWNERS pattern. If it doesn't, add the pattern in the same PR. CODEOWNERS protects by path, not intent, so also watch for a low-risk file that adds a tool executing commands, reading files or opening network connections, and flag it.
+
 
 ### Session notes additions
 Every `## Session notes` comment also contains:
