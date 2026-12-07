@@ -341,3 +341,17 @@ Append-only. Each record: context → decision → consequences. Reversing a dec
   2. `linux-arm64` native loading is **untested** (the spike ran x64 only, and the release workflow builds an arm64 image). P-C or P-G must prove it before relying on it.
 - Tests must not compare rendered bytes across OSes; compare within one OS, or by tolerance.
 - Adding SkiaSharp package versions touches `*.csproj`, which is a CODEOWNERS path, so P-C is high tier.
+
+## ADR-032 — Host-side settings validation: an optional delegate on the catalog entry (2026-12-07)
+
+*Amends ADR-017 ("per-toolset setting validation is deferred") and ADR-020 (adds two error codes).*
+
+**Context:** Settings are an opaque `Dictionary<string, JsonElement>` (ADR-017, ADR-003), and the admin PUT only checked "is an object". Paint (#165) is the first toolset with real limits that a typo must not be able to remove. Options compared on the issue: (A) a delegate on `ToolsetCatalogEntry`, (B) a validator service in DI, (C) JSON Schema, (D) validate only at `StartAsync`.
+**Decision:** (A).
+- `ToolsetCatalogEntry` gets an optional last member `ValidateSettings: Func<IReadOnlyDictionary<string, JsonElement>, IReadOnlyList<SettingsError>>?` and Core gets `SettingsError(Key, Message)`. Null means "accept anything", so Basics, Voxel and Embedded are unchanged. It is plain data in and out with no DI, so it runs for a toolset that is switched off. Rejected: B (the admin path would resolve services for a toolset that may be off), C (a new schema package, more than one toolset needs), D (fails late and marks the toolset `Failed`).
+- **PUT rejects.** Order: unknown id 404, body shape 400 `invalid-body`, settings 400 `invalid-settings`, then write. The 400 carries `errors: [{key, message}]` for programs and a readable `detail` (`key: message; ...`, at most 5 entries, each message capped, then "…and N more") because the GUI editor shows title + detail only. Unknown keys are errors. The PUT still replaces the whole object, and a missing key means "default", so a validator checks only what is present.
+- **Load falls back per key.** When the file holds invalid or unknown keys, only those keys are dropped, with one warning that names the keys (never the values), and the valid keys are kept. If the validator still objects after the drop (a cross-key rule), that toolset's whole settings are treated as defaults. The file is never rewritten, and each distinct warning is logged once, not on every reconcile.
+- **A throwing validator never crashes the host.** On load, the toolset's stored settings are treated as invalid (defaults) with one warning naming the exception type only. On PUT it is 500 `settings-validator-failed` (type only, nothing written).
+- **Code ceilings (for toolsets).** A setting may lower a limit or raise it up to a ceiling compiled into the toolset, so a settings typo cannot remove a guard against unbounded growth. Paint's step applies this.
+**Consequences:** `ToolsetCatalogEntry` is a positional record, so the new optional parameter is source-compatible but not binary-compatible (no other consumers in this repo). Validators run on every roster refresh, so they must be cheap and pure. No toolset has a validator yet; Paint adds the first in the next step, together with a way for a running toolset to read its settings per call.
+
