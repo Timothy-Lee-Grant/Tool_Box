@@ -12,6 +12,8 @@
     <!-- Referenced so the Embedded entry is in ToolBoxCatalog; it is only composed when
          enabled via TOOLBOX_TOOLSETS / Toolsets:Enabled (off by default, ADR-015). -->
     <ProjectReference Include="..\ToolSets\ToolBox.Embedded\ToolBox.Embedded.csproj" />
+    <!-- Opt-in like Embedded: in the catalog, composed and started only when enabled (ADR-015). -->
+    <ProjectReference Include="..\ToolSets\ToolBox.Paint\ToolBox.Paint.csproj" />
   </ItemGroup>
 
   <ItemGroup>

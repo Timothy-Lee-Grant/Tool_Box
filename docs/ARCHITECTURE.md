@@ -28,6 +28,7 @@ flowchart LR
       B["Basics<br/>ping · server_info · current_time"]
       V["Voxel<br/>12 shape tools + VoxelWorld"]
       E["Embedded<br/>build tools (off by default)"]
+      P["Paint<br/>skeleton: settings + limits, no tools yet (off by default)"]
     end
     VW["VoxelViewerBroadcastService<br/>(WebSocket :8090, loopback by default)"]
   end
@@ -41,7 +42,7 @@ flowchart LR
   COMP --> CORE
   COMP --> REC --> GATE
   REC -- "gate snapshot changed" --> NOTIF -- "list_changed (stdio only)" --> T
-  MCP --> GATE --> B & V & E
+  MCP --> GATE --> B & V & E & P
   REC -- "Start / Stop" --> VW
   V --> VW -- "world updates" --> Browser
 ```
@@ -53,6 +54,8 @@ Reading the picture:
 - **Tool-list change notification.** After each reconcile pass, `ToolsetReconcilerService` compares `ToolsetGate.Snapshot()` before and after and, only if the open set differs, calls `IToolListChangedNotifier` once (never at startup or shutdown). `RunStdioAsync` replaces the default no-op with `StdioToolListChangedNotifier`, which sends `notifications/tools/list_changed` on the single long-lived session. Stateless HTTP has no channel that outlives a request, so it keeps the no-op and does not advertise `tools.listChanged`; HTTP clients poll `tools/list`. Push over HTTP waits for the SDK 2.0 evaluation (#77). See ADR-022.
 - **Voxel** brings its own background work (ADR-010), now a start/stop lifecycle rather than a container-started service, which streams world changes to a browser viewer. The agent never talks to that channel.
 
+- **Paint** (#165, ADR-033) is opt-in and so far a skeleton: a catalog entry with a settings validator, `PaintSettings` (defaults, minimums and code ceilings), `PaintLimits` (re-reads its settings on every call) and a placeholder `PaintCanvasHolder` singleton that pins "the painting survives off/on". It has no tools (P-D), no rendering (P-E) and no lifecycle (P-F adds the viewer), so like Basics it is gate-only.
+
 ## 2. Projects and dependencies
 
 ```mermaid
@@ -61,6 +64,7 @@ flowchart TD
   Host --> Basics["ToolBox.Basics"] --> Core
   Host --> Voxel["ToolBox.Voxel"] --> Core
   Host --> Embedded["ToolBox.Embedded"] --> Core
+  Host --> Paint["ToolBox.Paint<br/>(SkiaSharp)"] --> Core
 ```
 
 `ToolBox.Desktop` (Avalonia 12.2.0 GUI shell, ADR-026) is a separate executable. It references `ToolBox.Core` only, never Host or a toolset; the Layer 0 test in `tests/ToolBox.Desktop.Tests` enforces that. It holds the host connection layer (#135, ADR-027) in `Connection/`, with no Avalonia types: `HostLocator` reads `host.json`, accepts only loopback URLs (`LoopbackUrl`) and verifies with `HostProbe`; `AdminClient` (behind `IAdminClient`) calls the admin API with a per-request Bearer token and returns result values (`AdminAccepted`, `AdminConflict`, `AdminProblem`, `AdminUnreachable`, ...) instead of throwing. The window shows the **home page** (#136, ADR-028): `HomeViewModel` polls `GET /status` every 2 s only while the window is visible, through `IHostConnection` (locates the host each tick, reuses one `AdminClient`), and renders a connection banner plus one `ToolsetRowViewModel` per toolset. Toggles send an intent and show `starting`/`stopping` until a poll confirms; polls never overlap. The GUI can also **start and stop the host** (#137, ADR-029): `HostLauncher` spawns `ToolBox.Host --mode background` as a detached child (no shell, no redirected pipes, no job object), waits up to 30 s for `host.json` plus a passing probe, and reads failures from the exit code alone (2 bad mode, 3 port taken, 4 already running = connect). `File → Quit, leave host running` quits the GUI only; `Quit and stop host` calls `POST /shutdown` and never kills by PID. The GUI lives in the **tray** (#138, ADR-030): the window's X hides it (polling stops) and only Quit, app/OS shutdown or Cmd-Q exit; the tray menu is Open, Stop host (shows the window, confirms, stops, GUI stays), Quit (host keeps running). The GUI is **single-instance per user**: `Tray/SingleInstance` takes an exclusive lock file and listens on a current-user-only named pipe that accepts exactly one fixed `activate` message; a second launch sends it and exits. With no tray, X quits as before. **Pages and navigation** (#139): `MainWindowViewModel.CurrentPage` is null for home, otherwise a `PageViewModel` made by `Pages/PageRegistry` (a dictionary from toolset id to factory). An id with no entry gets `GenericToolsetPageViewModel` (state, reason, pinned lock and a JSON settings editor), so every toolset has a page from day one. Home stays alive underneath, so its poll keeps feeding open pages. Clicking a row calls `Open(row)`; the fixed "RAG (coming soon)" entry calls `OpenRag()`, which opens a static stub that is not a toolset (it is absent from `GET /toolsets` and has no toggle). The editor sends `PUT /toolsets/{id}/settings` through `IAdminClient.SetSettingsRawAsync`: a syntax error is caught locally, any other JSON (even a non-object) goes to the server, which decides; a 202 means "Saved, applying…" and the confirmed settings change only with the next poll (ADR-020). Polls update the editor only while it is clean; typed text is never overwritten (a notice plus Reload instead). `ProblemInfo` now carries the problem+json `detail`. **To add a page (S3 voxel, S5 RAG):** one `PageRegistry.Register(id, factory)` call, one `DataTemplate` in `MainWindow.axaml`; registering `rag` replaces the stub. Later S2 issues add more pages.
@@ -285,6 +289,26 @@ flowchart LR
     L2[Load file] --> S2["drop bad keys, warn once"] --> R2[Roster]
   end
 ```
+
+**Paint skeleton and live settings (ADR-033), Before → After.** Core gets `IToolsetSettingsSource` (`Get(toolsetId)`), implemented in the Host as `RosterSettingsSource` over `DesiredRosterSource.Current`. The reconciler refreshes that roster on every reconcile, so a toolset that asks per call sees a PUT or a hand edit within about a second, with no restart. The Docker image now publishes for one runtime identifier (`linux-x64` or `linux-arm64`, from `TARGETARCH`), so only one platform's native `libSkiaSharp` ships.
+
+```mermaid
+flowchart LR
+  subgraph Before
+    H1[Host] --> T1["Basics, Voxel, Embedded"]
+    D1["Docker publish: portable, no RID"]
+  end
+  subgraph After
+    H2[Host] --> T2["Basics, Voxel, Embedded, Paint"]
+    T2 --> PS["PaintSettings.Validate (catalog entry)"]
+    T2 --> PL["PaintLimits (per call)"] --> SRC["IToolsetSettingsSource (Core)"]
+    SRC --> RS["RosterSettingsSource (Host)"] --> RO["DesiredRosterSource.Current"]
+    T2 --> SK["SkiaSharp, one native binary per image"]
+    D2["Docker publish: -r from TARGETARCH"]
+  end
+```
+
+linux-arm64 loading is not proven in P-C: Paint is opt-in and Skia loads lazily, and no arm64 job exists. It is a release blocker in P-G (#169).
 
 The token is 32 random bytes (base64url) in `<LocalApplicationData>/ToolBox/admin-token` (mode 0600, directory 0700 on Unix; override `Admin:TokenPath` / `TOOLBOX_Admin__TokenPath`). Comparison hashes both sides with SHA-256 then `FixedTimeEquals`. Replacing the file by hand also rotates the token with no restart. The container sets the path under `/tmp/toolbox` because its user cannot write `/app`.- Desired-state file path: `Desired:Path` (env `TOOLBOX_Desired__Path`), default `LocalApplicationData/ToolBox/desired-state.json`. Not a port, but the other deployment key the Host reads at startup (ADR-017).
 

@@ -355,3 +355,19 @@ Append-only. Each record: context → decision → consequences. Reversing a dec
 - **Code ceilings (for toolsets).** A setting may lower a limit or raise it up to a ceiling compiled into the toolset, so a settings typo cannot remove a guard against unbounded growth. Paint's step applies this.
 **Consequences:** `ToolsetCatalogEntry` is a positional record, so the new optional parameter is source-compatible but not binary-compatible (no other consumers in this repo). Validators run on every roster refresh, so they must be cheap and pure. No toolset has a validator yet; Paint adds the first in the next step, together with a way for a running toolset to read its settings per call.
 
+## ADR-033 — Paint skeleton: live per-call settings via `IToolsetSettingsSource`, code ceilings, a placeholder holder, per-RID Docker publish (2026-12-07)
+
+*Builds on ADR-031 (SkiaSharp) and ADR-032 (validation). Part of #165, epic #162.*
+
+**Context:** ADR-032 let a toolset validate its stored settings, but no running toolset could *read* them: `DesiredRosterSource` is Host-internal and toolsets cannot reference the Host. Paint is the first toolset with limits that must apply to the next call, and ADR-031 left two Docker consequences for this step.
+
+**Decision**
+- **Live settings.** Core gets `IToolsetSettingsSource { Get(toolsetId) }`; the Host implements it over `DesiredRosterSource.Current`, which the reconciler refreshes on every reconcile (about a second after a PUT or file edit). A toolset reads it **per call** and never caches. Rejected: reading the file in the toolset (duplicates the loader, ignores env layering), `IOptionsMonitor` (heavier, the roster already watches), restarting the toolset on change (costs a restart and would invite trimming the painting).
+- **Limits are code-ceilinged and never trim.** `PaintSettings` has default, minimum and a ceiling per key (`canvasWidth/Height` 64–4096, `maxStrokes` 1–100000, `maxPointsPerStroke` 2–20000, `maxImagePixels` 4096–16777216). The validator rejects out-of-range values on PUT. `PaintSettings.From` never throws: a missing or non-integer value is the default, an out-of-range number is clamped. A lowered limit only refuses new strokes (`PaintLimits.CanAddStroke`); the stored painting is never touched. `viewerPort` is left to P-F because collision checks need Host-level knowledge (`PortTable`).
+- **Placeholder holder.** `PaintCanvasHolder` is a singleton with a revision counter, standing in for the painting. It pins "the painting survives off/on" (Paint has no lifecycle, so off/on only flips the gate, like Voxel's world, ADR-018). P-D replaces it with the stroke list; disk persistence comes with P-D and S3.
+- **Opt-in.** Paint is in the catalog but not in `DefaultEnabled`.
+- **Docker.** The image publishes the Host for one runtime identifier, mapped from `TARGETARCH` (`amd64` to `linux-x64`, `arm64` to `linux-arm64`), `--no-self-contained`. Measured locally on linux-x64: `/app` is 16 MB with exactly one `libSkiaSharp.so`, instead of every platform's binary.
+- **linux-arm64 loading is not proven here.** No arm64 job exists and workflows are owner-only. Accepted because Paint is opt-in and Skia loads lazily; the Skia smoke test running inside the arm64 image is a release blocker for the next `next` to `main` release, tracked in #169 (P-G).
+
+**Consequences:** A new native dependency is in the Host build for everyone, but only Paint loads it. The per-RID restore means a plain `docker build` on an unsupported architecture fails loudly. A toolset must treat settings as possibly changing between two calls. `IToolsetSettingsSource` is available to Voxel and Embedded later without another Core change.
+

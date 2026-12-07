@@ -96,7 +96,7 @@ public class ToolsetSelectionTests
     {
         var added = ToolBoxCatalog.Create().ComposeAll(new ServiceCollection());
 
-        Assert.Equal(3, added.Count);
+        Assert.Equal(4, added.Count);
     }
 
     private sealed class NoopHosted : IHostedService
