@@ -60,6 +60,8 @@ internal static class ToolBoxServerComposition
         }
         services.AddSingleton(store);
         services.AddSingleton(resolution);
+        // Toolset files live next to the desired-state file, wherever Desired:Path points (ADR-034).
+        services.AddSingleton<IToolsetStorage>(new HostToolsetStorage(store.Path));
 
         // Fail loud on an unknown id in env/appsettings (ADR-015 rule, kept), then register EVERY
         // toolset: registration is cheap and side-effect-free, and the reconciler decides what is

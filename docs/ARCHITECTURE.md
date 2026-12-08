@@ -126,6 +126,8 @@ flowchart LR
   end
 ```
 
+`ToolBox.Core/Toolsets/IToolsetStorage` (ADR-034) hands a toolset its own directory, `<directory of the desired-state file>/<toolsetId>/`; the Host implements it (`HostToolsetStorage`) from the resolved `Desired:Path`, so overriding that path moves all toolset data. The directory is created lazily by the caller. Paint (#166) is the first user; Voxel (S3) and RAG (S5) will reuse it.
+
 `ToolBox.Core/Instance` holds the single-instance lock (`InstanceLock`), the discovery file (`HostInfoFile`, `host.json`) and `HostProbe`; the Host's `BackgroundMode` ties them to startup (ADR-024).
 
 `tests/ToolBox.E2E.Tests` is a black-box test project (#113): it builds the Host but does not reference its assembly, then launches `ToolBox.Host.dll --mode background` as a child process (temp instance dir, all ports `0`, a scrubbed `TOOLBOX_*` environment) and drives it only through `host.json`, the token file, HTTP, a real MCP client and the exit code. Its tests carry `[Trait("Category", "E2E")]` and run only with `TOOLBOX_E2E=1`, so a plain `dotnet test` lists them as skipped. Run them with `TOOLBOX_E2E=1 dotnet test tests/ToolBox.E2E.Tests --configuration Release`.
