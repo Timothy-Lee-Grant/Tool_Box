@@ -34,11 +34,7 @@ public class PaintLimitsTests
     {
         var source = new FakeSource { Paint = Settings("""{"maxStrokes": 10}""") };
         var limits = new PaintLimits(source);
-        var holder = new PaintCanvasHolder();
-        for (int i = 0; i < 50; i++) holder.Bump();
-
         Assert.False(limits.CanAddStroke(50));
-        Assert.Equal(50, holder.Revision);
         Assert.True(limits.CanAddStroke(9));
         Assert.False(limits.CanAddStroke(10));
     }
@@ -62,7 +58,7 @@ public class PaintLimitsTests
         services.AddSingleton<IToolsetSettingsSource>(new FakeSource());
         entry.Register(services);
         using var sp = services.BuildServiceProvider();
-        Assert.Same(sp.GetRequiredService<PaintCanvasHolder>(), sp.GetRequiredService<PaintCanvasHolder>());
+        Assert.Same(sp.GetRequiredService<PaintCanvas>(), sp.GetRequiredService<PaintCanvas>());
         Assert.Contains(sp.GetServices<ToolsetDescriptor>(), d => d.Name == "Paint");
     }
 }
