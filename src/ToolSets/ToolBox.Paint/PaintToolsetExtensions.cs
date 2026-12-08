@@ -1,12 +1,13 @@
 using Microsoft.Extensions.DependencyInjection;
 using ToolBox.Core;
 using ToolBox.Core.DependencyInjection;
+using ToolBox.Core.Toolsets;
 
 namespace ToolBox.Paint;
 
 /// <summary>
 /// The toolset's single public doorway (ADR-005). The canvas and write tools are here (P-D); rendering is P-E and
-/// the viewer lifecycle P-F, so for now it is gate-only.
+/// the viewer P-F. The lifecycle loads and saves the painting.
 /// </summary>
 public static class PaintToolsetExtensions
 {
@@ -26,6 +27,10 @@ public static class PaintToolsetExtensions
         // Singletons, so the painting survives the toolset being switched off and on.
         builder.Services.AddSingleton<PaintCanvas>();
         builder.Services.AddSingleton<PaintLimits>();
+        builder.Services.AddSingleton(sp => new PaintPersistence(
+            sp.GetRequiredService<PaintCanvas>(), sp.GetRequiredService<IToolsetStorage>(),
+            sp.GetService<TimeProvider>() ?? TimeProvider.System));
+        builder.Services.AddSingleton<IToolsetLifecycle, PaintLifecycle>();
         builder.Services.AddToolsetDescriptor(name: "Paint", description: Description);
         return builder.WithTools<PaintTools>();
     }

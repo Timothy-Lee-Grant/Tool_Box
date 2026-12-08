@@ -121,6 +121,26 @@ public sealed class PaintHostTests : IDisposable
     }
 
     [Fact]
+    public async Task The_painting_is_saved_under_the_overridden_desired_state_directory()
+    {
+        await StartAsync();
+        var canvas = _app!.Services.GetRequiredService<PaintCanvas>();
+        await PutAsync("/toolsets/paint/enabled", """{"enabled":true}""");
+        await Eventually(async () => (string)(await GetStatusAsync())["actual"]! == "on");
+        AddStrokes(canvas, 3);
+
+        // Switching off runs the lifecycle's StopAsync, which flushes the pending save at once.
+        await PutAsync("/toolsets/paint/enabled", """{"enabled":false}""");
+        await Eventually(async () => (string)(await GetStatusAsync())["actual"]! == "off");
+
+        string file = Path.Combine(_dir, "paint", "canvas.json");
+        Assert.True(File.Exists(file));
+        var doc = JsonNode.Parse(File.ReadAllText(file))!;
+        Assert.Equal(1, (int)doc["version"]!);
+        Assert.Equal(3, doc["strokes"]!.AsArray().Count);
+    }
+
+    [Fact]
     public async Task An_invalid_paint_setting_is_rejected_by_the_real_PUT_with_a_readable_detail_and_writes_nothing()
     {
         await StartAsync();
