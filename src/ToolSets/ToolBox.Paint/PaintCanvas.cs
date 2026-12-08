@@ -17,6 +17,9 @@ public sealed class PaintCanvas(PaintLimits limits)
     private int _height = HeightFor(limits.Current);
     private long _revision;
 
+    /// <summary>Raised after a successful write (add, undo, reset), outside the lock. Not raised by <see cref="Restore"/>.</summary>
+    public event Action? Changed;
+
     public long Revision { get { lock (_gate) return _revision; } }
 
     /// <summary>Logical height keeps the aspect ratio of the pixel settings, so rendering never stretches.</summary>
@@ -47,14 +50,17 @@ public sealed class PaintCanvas(PaintLimits limits)
         if (!string.IsNullOrEmpty(background) && !PaintColor.TryNormalize(background, out bg))
             return PaintResult.Rejected($"background '{background}' is not a valid colour. Use #RRGGBB or #RRGGBBAA.");
         var settings = limits.Current;
+        PaintResult result;
         lock (_gate)
         {
             _strokes.Clear();
             _background = bg;
             _height = HeightFor(settings);
             _revision++;
-            return PaintResult.Ok($"new canvas {LogicalWidth} x {_height}, background {bg}. 0/{settings.MaxStrokes} strokes.", -1, 0);
+            result = PaintResult.Ok($"new canvas {LogicalWidth} x {_height}, background {bg}. 0/{settings.MaxStrokes} strokes.", -1, 0);
         }
+        Changed?.Invoke();
+        return result;
     }
 
     public PaintResult AddStroke(StrokeKind kind, IReadOnlyList<PaintPoint>? points, string? color,
@@ -116,6 +122,7 @@ public sealed class PaintCanvas(PaintLimits limits)
         if (errors.Count > 0) return PaintResult.Rejected(string.Join(" ", errors));
 
         var stroke = new Stroke(kind, c, opacity, width, "round", [.. points], c2, shape);
+        PaintResult result;
         lock (_gate)
         {
             int count = _strokes.Count;
@@ -125,23 +132,28 @@ public sealed class PaintCanvas(PaintLimits limits)
                     : $"canvas is full ({count} of {settings.MaxStrokes} strokes). Call undo or new_canvas.");
             _strokes.Add(stroke);
             _revision++;
-            return PaintResult.Ok(
+            result = PaintResult.Ok(
                 $"stroke {count} added ({kind.ToString().ToLowerInvariant()}, {n} points). {count + 1}/{settings.MaxStrokes} strokes.",
                 count, count + 1);
         }
+        Changed?.Invoke();
+        return result;
     }
 
     public PaintResult Undo(int count)
     {
         if (count < 1) return PaintResult.Rejected("count must be at least 1.");
+        PaintResult result;
         lock (_gate)
         {
             if (_strokes.Count == 0) return PaintResult.Ok("nothing to undo, the canvas is empty.", -1, 0);
             int removed = Math.Min(count, _strokes.Count);
             _strokes.RemoveRange(_strokes.Count - removed, removed);
             _revision++;
-            return PaintResult.Ok($"removed {removed}, {_strokes.Count} left.", -1, _strokes.Count);
+            result = PaintResult.Ok($"removed {removed}, {_strokes.Count} left.", -1, _strokes.Count);
         }
+        Changed?.Invoke();
+        return result;
     }
 
     public string Describe()
