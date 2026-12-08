@@ -47,7 +47,17 @@ A live-buildable voxel world (plan 003). Tools describe *form*, not coordinates 
 
 ## Toolset: Paint
 
-A canvas an agent paints on with strokes (epic #162). **No tools yet:** the canvas model arrives in P-D, rendering in P-E and the viewer in P-F. Off by default (opt in with `TOOLBOX_TOOLSETS=basics,paint` or the GUI switch).
+A canvas an agent paints on with strokes (epic #162). The stroke list is the source of truth; pixels are rendered from it (P-E). Off by default (opt in with `TOOLBOX_TOOLSETS=basics,paint` or the GUI switch). Coordinates are logical units: x 0 to 1000, y 0 to the canvas height (1000 x canvasHeight/canvasWidth, see `canvas_info`). Every write call adds exactly one stroke against `maxStrokes`. Bad input returns a one-line `refused: ...` text (up to 5 coordinate errors at once), never an exception. A lowered limit refuses new strokes and never trims; `undo` and `new_canvas` still work. Colours are hex only (`#RRGGBB` or `#RRGGBBAA`). In-memory for now (disk persistence is a later step of #166).
+
+| Tool | Class | Parameters | Returns |
+|---|---|---|---|
+| `canvas_info` | read | none | Text: size, background, stroke count, limits |
+| `new_canvas` | write | `background` (hex, default `#FFFFFF`) | Text; clears every stroke |
+| `stroke` | write | `points` (2+ `{x,y}`), `color`, `width` (0.5-200, default 4), `opacity` (0-1) | Text: `"stroke N added (path, P points). N+1/MAX strokes."` |
+| `fill_rect` | write | `x1,y1,x2,y2` (opposite corners), `color`, `opacity` | Text |
+| `fill_ellipse` | write | `x1,y1,x2,y2` (bounding-box corners), `color`, `opacity` | Text |
+| `gradient` | write | `x1,y1,x2,y2` (axis), `color`, `color2`, `shape` (`linear`\|`radial`), `opacity`, optional `rectX1,rectY1,rectX2,rectY2` (all or none; default whole canvas) | Text |
+| `undo` | write | `count` (default 1, clamped) | Text: `"removed N, M left."` |
 
 Settings (admin `PUT /api/v1/toolsets/paint/settings`, whole-object replace, a missing key means the default; unknown keys, non-integers and out-of-range values are rejected with 400 `invalid-settings`; read per call, so a change applies to the next call and never trims an existing painting):
 

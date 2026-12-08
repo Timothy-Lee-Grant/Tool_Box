@@ -92,17 +92,22 @@ public sealed class PaintHostTests : IDisposable
         Assert.False(IsOn);
     }
 
+    private static void AddStrokes(PaintCanvas canvas, int n)
+    {
+        for (int i = 0; i < n; i++)
+            Assert.True(canvas.AddStroke(StrokeKind.Rect, [new(0, 0), new(10, 10)], "#000000").Succeeded);
+    }
+
     [Fact]
     public async Task Paint_toggles_at_runtime_and_the_painting_survives_off_and_on()
     {
         await StartAsync();
-        var holder = _app!.Services.GetRequiredService<PaintCanvasHolder>();
+        var holder = _app!.Services.GetRequiredService<PaintCanvas>();
 
         Assert.Equal(HttpStatusCode.Accepted, (await PutAsync("/toolsets/paint/enabled", """{"enabled":true}""")).StatusCode);
         await Eventually(async () => (string)(await GetStatusAsync())["actual"]! == "on");
         Assert.True(IsOn);
-        holder.Bump();
-        holder.Bump();
+        AddStrokes(holder, 2);
 
         await PutAsync("/toolsets/paint/enabled", """{"enabled":false}""");
         await Eventually(async () => (string)(await GetStatusAsync())["actual"]! == "off");
@@ -111,8 +116,8 @@ public sealed class PaintHostTests : IDisposable
         await PutAsync("/toolsets/paint/enabled", """{"enabled":true}""");
         await Eventually(async () => (string)(await GetStatusAsync())["actual"]! == "on");
 
-        Assert.Same(holder, _app.Services.GetRequiredService<PaintCanvasHolder>());
-        Assert.Equal(2, holder.Revision);
+        Assert.Same(holder, _app.Services.GetRequiredService<PaintCanvas>());
+        Assert.Equal(2, holder.Snapshot().Strokes.Count);
     }
 
     [Fact]
@@ -134,15 +139,15 @@ public sealed class PaintHostTests : IDisposable
     public async Task A_valid_settings_change_reaches_the_running_toolset_on_its_next_read_without_trimming()
     {
         await StartAsync();
-        var holder = _app!.Services.GetRequiredService<PaintCanvasHolder>();
+        var holder = _app!.Services.GetRequiredService<PaintCanvas>();
         var limits = _app.Services.GetRequiredService<PaintLimits>();
-        for (int i = 0; i < 50; i++) holder.Bump();
+        AddStrokes(holder, 50);
         Assert.Equal(PaintSettings.Strokes.Default, limits.Current.MaxStrokes);
 
         Assert.Equal(HttpStatusCode.Accepted, (await PutAsync("/toolsets/paint/settings", """{"maxStrokes":10}""")).StatusCode);
 
         await Eventually(() => Task.FromResult(limits.Current.MaxStrokes == 10));
         Assert.False(limits.CanAddStroke(50));
-        Assert.Equal(50, holder.Revision);
+        Assert.Equal(50, holder.Snapshot().Strokes.Count);
     }
 }

@@ -5,8 +5,8 @@ using ToolBox.Core.DependencyInjection;
 namespace ToolBox.Paint;
 
 /// <summary>
-/// The toolset's single public doorway (ADR-005). No tools yet (P-D adds the canvas, P-E rendering) and no
-/// lifecycle (P-F adds the viewer), so like Basics it is gate-only.
+/// The toolset's single public doorway (ADR-005). The canvas and write tools are here (P-D); rendering is P-E and
+/// the viewer lifecycle P-F, so for now it is gate-only.
 /// </summary>
 public static class PaintToolsetExtensions
 {
@@ -24,9 +24,9 @@ public static class PaintToolsetExtensions
         ArgumentNullException.ThrowIfNull(builder);
 
         // Singletons, so the painting survives the toolset being switched off and on.
-        builder.Services.AddSingleton<PaintCanvasHolder>();
+        builder.Services.AddSingleton<PaintCanvas>();
         builder.Services.AddSingleton<PaintLimits>();
         builder.Services.AddToolsetDescriptor(name: "Paint", description: Description);
-        return builder;
+        return builder.WithTools<PaintTools>();
     }
 }
