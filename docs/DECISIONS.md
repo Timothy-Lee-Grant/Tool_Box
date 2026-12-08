@@ -371,3 +371,14 @@ Append-only. Each record: context → decision → consequences. Reversing a dec
 
 **Consequences:** A new native dependency is in the Host build for everyone, but only Paint loads it. The per-RID restore means a plain `docker build` on an unsupported architecture fails loudly. A toolset must treat settings as possibly changing between two calls. `IToolsetSettingsSource` is available to Voxel and Embedded later without another Core change.
 
+## ADR-034 — Toolset storage follows the desired-state path: `IToolsetStorage` (2026-12-08)
+
+*Part of #166 (Paint P-D), epic #162. Builds on ADR-003 (Core knows no toolset) and ADR-017 (desired-state file).*
+
+**Context:** Paint must persist its painting across host restarts, and Voxel (S3) and RAG (S5) will need the same. Hard-coding `DesiredStateStore.DefaultPath()` would put test and manual-check data in the real user folder, because tests and manual checks override `Desired:Path` (`TOOLBOX_Desired__Path`).
+**Decision:** Core gets `IToolsetStorage { DirectoryFor(toolsetId) }`. The Host implements it (`HostToolsetStorage`) from the *resolved* desired-state path and returns `<directory of that file>/<toolsetId>/`.
+- The id must be lowercase letters, digits and `-` (not starting with `-`), so it cannot escape the root; anything else throws `ArgumentException`.
+- The directory is never created by the interface. The caller creates it lazily on first save, so a toolset that never saves leaves nothing behind.
+- One source of truth: it is built from `DesiredStateStore.Path`, the same value the roster and the admin writer use.
+- Rejected: a per-toolset path setting (every toolset would re-solve the same problem and a typo could write anywhere), and hard-coding the default path (breaks test isolation).
+**Consequences:** Overriding `Desired:Path` moves all toolset data with it. In Docker there is no volume, so toolset data is lost with the container (a volume is a later decision). Changing the interface or the layout is a High-tier change (Host composition, ADR log).
