@@ -3,7 +3,7 @@
 This file is loaded into **every** agent session, so it holds only what is true for every task. Everything task-specific lives in the **GitHub issue** being worked on. Keep this file short; if you are tempted to add something that only matters for one feature, put it in that feature's issue instead.
 
 ## Purpose
-Timothy Grant's MCP server platform, built to learn what a software engineer at Microsoft needs to know. Learning is the goal, so explain *why*, not just *what*. `persona.md` describes Timothy — read it when a task involves teaching, writing docs for him, or updating it.
+Timothy Grant's MCP server platform. It's four things at once: a tool he uses every day, a project he shares with others, a way to keep learning for its own sake, and something he enjoys building. Learning still matters, so explain *why*, not just *what*. `persona.md` describes Timothy — read it when a task involves teaching, writing docs for him, or updating it.
 
 ## Project map
 - `src/ToolBox.Host` — the single binary; stdio or streamable HTTP chosen at startup (ADR-007).
@@ -21,7 +21,7 @@ Timothy Grant's MCP server platform, built to learn what a software engineer at 
 - Run: `dotnet run --project src/ToolBox.Host` (stdio) · `docker compose up` (HTTP + viewer)
 
 ## Branches — non-negotiable
-- `main` is linked from Timothy's résumé and must always work. **Never commit or push to `main`, and never open a PR into `main`** unless the issue explicitly says so.
+- `main` is the released version: what people who use or download Tool_Box get, and every push to it publishes the Docker image's `:latest` tag. It must always work. **Never commit or push to `main`, and never open a PR into `main`** unless the issue explicitly says so.
 - `next` is the integration branch for the rebuild. PRs target `next`.
 - Work branches: `claude/issue-<number>-<short-slug>`.
 - `next` is gated by the `next-gate` ruleset: PRs only (no direct pushes, not even for sync), `build-and-test` and `docker` must pass, the branch must be up to date, and PRs touching `.github/CODEOWNERS` paths need Timothy's review.
@@ -39,7 +39,7 @@ Timothy Grant's MCP server platform, built to learn what a software engineer at 
 3. **End every session with a comment headed `## Session notes`**: what changed, decisions made (and why), open questions, the exact next step, and one line: **System state now:** what works after this session that didn't before. That comment is how the next session (yours or another agent's) picks up the thread.
 4. **If you're blocked or something is ambiguous, ask in a comment, add the `needs-timothy` label, and stop.** Don't guess on architecture or anything that's hard to undo.
 5. **Let CI do the testing.** Build once before pushing; after that, push and read the CI results (`gh run list` / `gh run view --log-failed`) instead of re-running the full suite yourself — CI time costs no tokens. To check CI, use `gh run list --branch <branch>` and `gh run view <id> --log-failed` (not `gh pr checks`). If CI is still running when you finish, say so in the session notes and stop; don't wait.
-6. Code changes go in small PRs to `next`, **one PR per run** (the push helper allows one branch per run), with `Part of #<n>` in the body. `Closes #<n>` does not auto-close issues on `next` (GitHub honours it only on the default branch), so when the work is finished the agent writes **Ready to close** in its session notes and Timothy closes the issue at milestone acceptance. Fill in the PR template. Phase 1 sizing is **one PR per issue**: an epic's steps are separate issues or separate `APPROVED` comments, one run each.
+6. Code changes go in small PRs to `next`, **one PR per run** (the push helper allows one branch per run), with `Part of #<n>` in the body. `Closes #<n>` does not auto-close issues on `next` (GitHub honours it only on the default branch), so when the work is finished the agent writes **Ready to close** in its session notes and Timothy closes the issue once he has verified it. Fill in the PR template. Phase 1 sizing is **one PR per issue**: an epic's steps are separate issues or separate `APPROVED` comments, one run each.
 7. A decision with lasting consequences gets an ADR appended to `docs/DECISIONS.md` in the same PR. Assign the ADR number when writing the ADR (next number after the last one in `docs/DECISIONS.md`), never during planning; plans say "new ADR".
 8. When a task introduces a concept Timothy hasn't used before, say so in the session notes. Lectures are written by the `lecturer` agent, and only when the issue asks for one.
 9. **Show, don't just tell.** Every Stage 3 plan and every PR description contains: **Where this fits** (epic → milestone → this issue; what it depends on and what it unblocks), a **Before → After** mermaid diagram of the part of the system that changes, and a plain-language explanation of each change. If a PR changes structure (projects, runtime components, ports, config keys, startup flow), it updates `docs/ARCHITECTURE.md` in the same PR. If a PR changes user-facing behaviour (settings, ports, commands, outputs), it updates `README.md` in the same PR. Manual verification commands must be copy-paste safe for zsh: no inline `#` comments; put expectations in the text, not in the command.
@@ -73,5 +73,5 @@ Timothy Grant's MCP server platform, built to learn what a software engineer at 
 ### Session notes additions
 Every `## Session notes` comment also contains:
 - A 5-line **Timothy summary**: what changed / why / risk / how to verify / what to learn.
-- One **"What happens if X?"** question about the change, for the milestone digest.
+- One **"What happens if X?"** question about the change, for the release digest.
 - **Manual checks** the agent can't run (Docker, macOS, browser, hardware), as an unchecked list, one per line: `- [ ] <command> · <expected output> · <what it proves>`. These feed the next -> main digest.

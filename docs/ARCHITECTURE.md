@@ -355,7 +355,7 @@ gitGraph
   commit id: "S1 work…"
 ```
 
-`main` = released and always working (the résumé link). `next` = integration. One `claude/issue-*` branch per task.
+`main` = released and always working; every push to it publishes the Docker image's `:latest`. Releases happen whenever `next` holds something worth shipping (see `docs/AI_WORKFLOW.md`, Releases). `next` = integration. One `claude/issue-*` branch per task.
 
 ## 6. Roadmap: where this is heading
 
