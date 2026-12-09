@@ -221,6 +221,8 @@ Defined in one place, `src/ToolBox.Host/Ports/PortTable.cs`. Every port and bind
 
 ### Admin API: control plane vs data plane (ADR-019)
 
+*Direction (ADR-035, #185):* the admin port's purpose widens to the control plane **plus private user-facing APIs (loopback, token-guarded)**, so the planned AI Friends chat (SSE over `POST /api/v1/friends/...`, no MCP tools) sits behind the same guards. The spike proved SSE passes through both middlewares per event. Structure does not change yet.
+
 The HTTP host opens a **second loopback endpoint** on the same `WebApplication`. Agents use MCP (data plane); the GUI and curl use `/api/v1` (control plane). Agents have no route to the control plane, which enforces epic #23 decision 7.
 
 ```mermaid
