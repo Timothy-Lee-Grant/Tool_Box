@@ -69,6 +69,19 @@ Settings (admin `PUT /api/v1/toolsets/paint/settings`, whole-object replace, a m
 | `maxPointsPerStroke` | 2000 | 2 | 20000 |
 | `maxImagePixels` | 1048576 | 4096 | 16777216 |
 
+## Toolset: AI Friends
+
+Chat with local AI characters running on your own Ollama (epic #184). **It has no MCP tools**: the chat is in the admin plane (ADR-035), so nothing is added to `tools/list`. Off by default. For now it only reports whether Ollama is reachable as `friends.llm` in `/health` and `/status` `components`: `ok`, `unavailable: connection refused`, `unavailable: timed out after 2 s` or `unavailable: HTTP <code>`. With AI Friends on and Ollama not running, the host reports degraded; that's expected.
+
+Settings (admin `PUT /api/v1/toolsets/friends/settings`, whole-object replace, a missing key means the default; unknown keys and bad values are rejected with 400 `invalid-settings`; read per call):
+
+| Key | Default | Rule |
+|---|---|---|
+| `ollamaUrl` | `http://localhost:11434` | Absolute http(s) URL, no user-info. A non-loopback host is rejected unless `allowRemoteOllama` is true; `localhost`, `127.0.0.0/8`, `::1` and `host.docker.internal` are always allowed. |
+| `allowRemoteOllama` | `false` | true or false |
+| `defaultModelId` | `llama-3b` | 1 to 64 characters: lowercase letters, digits, `-` |
+| `requestTimeoutSeconds` | 120 | whole number 5 to 600 (compiled-in ceiling) |
+
 ## Enabling toolsets
 
 The Host registers every toolset but starts only the *enabled* ones; a disabled toolset's tools are hidden from `tools/list`, a call to one returns `toolset 'x' is off`, and its background services (e.g. the Voxel viewer on 8090) never run (ADR-018).

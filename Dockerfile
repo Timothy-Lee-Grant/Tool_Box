@@ -17,6 +17,7 @@ COPY src/ToolSets/ToolBox.Basics/ToolBox.Basics.csproj src/ToolSets/ToolBox.Basi
 COPY src/ToolSets/ToolBox.Voxel/ToolBox.Voxel.csproj   src/ToolSets/ToolBox.Voxel/
 COPY src/ToolSets/ToolBox.Embedded/ToolBox.Embedded.csproj src/ToolSets/ToolBox.Embedded/
 COPY src/ToolSets/ToolBox.Paint/ToolBox.Paint.csproj   src/ToolSets/ToolBox.Paint/
+COPY src/ToolSets/ToolBox.Friends/ToolBox.Friends.csproj src/ToolSets/ToolBox.Friends/
 
 # ADR-031/033: the SkiaSharp NuGet package carries a native libSkiaSharp for EVERY platform (~150 MB
 # that would never load). Publishing for one runtime identifier keeps only that platform's binary, so

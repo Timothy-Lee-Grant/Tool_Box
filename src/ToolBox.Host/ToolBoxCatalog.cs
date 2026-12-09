@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using ToolBox.Basics;
 using ToolBox.Core;
 using ToolBox.Embedded;
+using ToolBox.Friends;
 using ToolBox.Paint;
 using ToolBox.Voxel;
 
@@ -28,6 +29,7 @@ internal static class ToolBoxCatalog
         VoxelToolsetExtensions.CatalogEntry,
         EmbeddedToolsetExtensions.CatalogEntry,
         PaintToolsetExtensions.CatalogEntry,
+        FriendsToolsetExtensions.CatalogEntry,
     ]);
 
     /// <summary>

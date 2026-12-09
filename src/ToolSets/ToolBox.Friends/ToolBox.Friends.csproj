@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Shared settings come from Directory.Build.props -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\ToolBox.Core\ToolBox.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The IMcpServerBuilder registration extension, as in the other toolsets. No OllamaSharp or
+         Microsoft.Extensions.AI yet: the probe is a plain HttpClient GET, and the model client arrives in F-D. -->
+    <PackageReference Include="ModelContextProtocol" Version="1.4.1" />
+  </ItemGroup>
+
+</Project>
