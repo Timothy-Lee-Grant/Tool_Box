@@ -19,7 +19,7 @@ Tool_Box is developed with Claude working *inside GitHub*: work starts as an iss
 |---|---|---|
 | **Shaping** (stages 1–2) | States the goal, answers design questions | Discuss options, recommend |
 | **Exceptions** | Answers `needs-timothy` and reviews high-risk PRs | Escalate only on a real fork, an unexplained failure, or a high-risk change |
-| **Acceptance** (milestone, `next` → `main`) | Reads the digest, runs verification once with understanding, merges to `main` | Write the digest and verification steps |
+| **Acceptance** (a release, `next` → `main`) | Reads the digest, runs verification once with understanding, merges to `main` | Write the digest and verification steps |
 
 Between shaping and acceptance there are no human clicks for low-risk work.
 
@@ -36,7 +36,7 @@ flowchart LR
   E -- yes --> G[needs-timothy<br/>GitHub waits for code-owner review]
   G --> F
   F --> H[Auto-merge, squash]
-  H --> I[Milestone digest<br/>Timothy accepts next to main]
+  H --> I[Release digest<br/>Timothy accepts next to main]
 ```
 
 Every run ends with a `## Session notes` comment. The next run reads it, so nothing depends on chat history.
@@ -85,7 +85,7 @@ This is **enforced by GitHub, not by convention**: the `next-gate` ruleset requi
 - **Step N+1 branches from `next`** after step N merged, never from step N's branch.
 
 ## Syncing `main` into `next`
-The ruleset blocks direct pushes to `next`, so a sync is a PR: `gh pr create --base next --head main`, merged with a **merge commit, not squash**, so the histories stay connected. If GitHub says the branch is out of date or anything else is needed, stop and ask Timothy. `next` → `main` at milestone acceptance is also a merge commit.
+The ruleset blocks direct pushes to `next`, so a sync is a PR: `gh pr create --base next --head main`, merged with a **merge commit, not squash**, so the histories stay connected. If GitHub says the branch is out of date or anything else is needed, stop and ask Timothy. `next` → `main` at a release is also a merge commit.
 
 ## Talking to Claude
 - `@claude what are the trade-offs between a tag and a legacy folder here?`
@@ -105,21 +105,23 @@ Claude replies in a single comment that it updates as it works.
 ## What every Session notes comment contains
 Besides what changed, decisions, open questions, next step and **System state now**:
 1. A **Timothy summary** of 5 lines: what changed / why / risk / how to verify / what to learn.
-2. One **"What happens if X?"** question about the change, for the milestone digest. Passive reading fails visibly when you can't answer it.
+2. One **"What happens if X?"** question about the change, for the release digest. Passive reading fails visibly when you can't answer it.
 3. **Manual checks** the agent can't run (Docker, macOS, browser, hardware), as an unchecked list, one per line: `- [ ] <command> · <expected output> · <what it proves>`. Commands must be zsh copy-paste safe: no inline `#` comments.
 
-A PR with `Closes #N` into `next` does not auto-close the issue, because GitHub only honours that keyword on the default branch. The agent writes "Ready to close" in its session notes, and Timothy closes issues at milestone acceptance.
+A PR with `Closes #N` into `next` does not auto-close the issue, because GitHub only honours that keyword on the default branch. The agent writes "Ready to close" in its session notes, and Timothy closes the issue once he has verified it.
 
-## Milestone acceptance
-The `next` → `main` PR body is a digest built from the session notes (template: `docs/MILESTONE_DIGEST_TEMPLATE.md`): per issue the Timothy summary and links, one verification checklist with the expected output of each command, and known gaps. Timothy runs it once, carefully, reads the lectures, and merges to `main`.
+## Releases
+Release whenever `next` holds a working improvement worth shipping: a finished epic, or even a single finished task people would want. Don't wait for a whole milestone; small, frequent releases are easier to verify and get improvements to users sooner.
+
+The `next` → `main` PR body is a digest built from the session notes since the last release (template: `docs/MILESTONE_DIGEST_TEMPLATE.md`): per issue the Timothy summary and links, one verification checklist with the expected output of each command, and known gaps. Timothy runs it once, carefully, and merges to `main` with a merge commit. Then he tags the release (SemVer; a prerelease suffix such as `-alpha.2` until v2.0.0), creates the GitHub Release, and syncs `main` back into `next`. The merge to `main` publishes `:latest`; the tag publishes the versioned image.
 
 ## CI is the verifier
-The agent builds once, pushes, then reads CI's verdict (`gh run list --branch <branch>`, `gh run view <id> --log-failed`) instead of re-running the suite. CI builds with warnings as errors, runs every test project and boots the Docker image against `/health`, so green has a meaning. CI cannot run Docker compose, macOS, browsers or hardware, which is why manual checks are recorded and collected for the milestone pass.
+The agent builds once, pushes, then reads CI's verdict (`gh run list --branch <branch>`, `gh run view <id> --log-failed`) instead of re-running the suite. CI builds with warnings as errors, runs every test project and boots the Docker image against `/health`, so green has a meaning. CI cannot run Docker compose, macOS, browsers or hardware, which is why manual checks are recorded and collected for the next release.
 
 ## Branches
-- `main`: linked from the résumé. Always working. Agents never commit, push or open PRs into it.
+- `main`: the released version, and the source of the Docker image's `:latest` tag. Always working. Agents never commit, push or open PRs into it.
 - `next`: the integration branch. All agent PRs target it.
 - `claude/issue-<n>-<slug>`: one short-lived branch per task.
 
-## Why this is worth practising
-This is what AI-native engineering teams are judged on: decomposing work into well-specified tasks, writing acceptance criteria an agent can be held to, putting the human checkpoint where mistakes are expensive (shaping, high-risk changes, acceptance) rather than everywhere, enforcing rules with the platform rather than convention, and letting automated verification rather than the model's confidence decide whether code works.
+## Why work this way
+It keeps a growing project understandable and safe to change, even when most of the code is written by agents: decomposing work into well-specified tasks, writing acceptance criteria an agent can be held to, putting the human checkpoint where mistakes are expensive (shaping, high-risk changes, acceptance) rather than everywhere, enforcing rules with the platform rather than convention, and letting automated verification rather than the model's confidence decide whether code works.
