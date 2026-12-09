@@ -24,6 +24,13 @@ public static class FriendsToolsetExtensions
             sp.GetRequiredService<IToolsetSettingsSource>(),
             sp.GetRequiredService<ToolBox.Core.Health.ComponentStatusRegistry>(),
             new HttpClient()));
+        builder.Services.AddSingleton(sp => new FriendsFiles(
+            sp.GetRequiredService<IToolsetStorage>(), sp.GetService<TimeProvider>()));
+        builder.Services.AddSingleton<ICharacterStore, CharacterStore>();
+        builder.Services.AddSingleton<IModelProfileStore, ModelProfileStore>();
+        builder.Services.AddSingleton<IUserProfileStore, UserProfileStore>();
+        builder.Services.AddSingleton<IConversationStore, ConversationStore>();
+        builder.Services.AddSingleton<FriendsSeeder>();
         builder.Services.AddSingleton<IToolsetLifecycle, FriendsLifecycle>();
         builder.Services.AddToolsetDescriptor(name: "Friends", description: Description);
         return builder;

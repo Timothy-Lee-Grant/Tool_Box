@@ -242,4 +242,29 @@ public sealed class CharacterCardMapperTests
         Assert.Contains("\"role\":\"system-note\"", json);
         Assert.DoesNotContain("emotion", json);
     }
+
+    [Theory]
+    [InlineData("\"7\"")]
+    [InlineData("\"1\"")]
+    [InlineData("\"trusted\"")]
+    [InlineData("1")]
+    [InlineData("null")]
+    [InlineData("\"\"")]
+    public void A_provenance_that_is_not_one_of_the_two_names_makes_the_card_bad(string value)
+    {
+        string card = "{\"spec\":\"chara_card_v3\",\"data\":{\"name\":\"X\",\"extensions\":{\"toolbox\":{\"provenance\":" + value + "}}}}";
+        Assert.False(CharacterCardMapper.TryFromCard(JsonNode.Parse(card), "x", out var c, out string? error));
+        Assert.Null(c);
+        Assert.Contains("provenance", error);
+    }
+
+    [Theory]
+    [InlineData("authored", Provenance.Authored)]
+    [InlineData("IMPORTED", Provenance.Imported)]
+    public void Provenance_names_are_case_insensitive(string value, Provenance expected)
+    {
+        string card = "{\"spec\":\"chara_card_v3\",\"data\":{\"name\":\"X\",\"extensions\":{\"toolbox\":{\"provenance\":\"" + value + "\"}}}}";
+        Assert.True(CharacterCardMapper.TryFromCard(JsonNode.Parse(card), "x", out var c, out _));
+        Assert.Equal(expected, c!.Provenance);
+    }
 }
