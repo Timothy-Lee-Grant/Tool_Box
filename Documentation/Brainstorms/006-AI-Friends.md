@@ -263,7 +263,7 @@ Instruction-tuned models are trained to be *assistants*, so a bare "you are Mira
 
 **Design rules for a friend** (agreed in the review; they follow from what "AI Friends" is for):
 
-- **Honest about what it is.** Stay in character, but **don't claim to be a real human if the user sincerely asks**. Default on, configurable per character.
+- **Honest about what it is.** Stay in character, but **don't claim to be a real human if the user sincerely asks**. Default on, configurable per character. *(Superseded for F1, 2026-12-09, issue #187: honesty is always on, lives in the default template, and `Character` has no per-character switch.)*
 - **No engagement mechanics.** No character messages first, no "I missed you" nudges, no streaks. A friend speaks when spoken to.
 - **A good friend points outward too.** The default template lets a character encourage the user's real-world relationships and plans, and never discourage them. That's what friendship for someone who is alone should look like.
 
