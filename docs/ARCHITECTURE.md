@@ -29,6 +29,7 @@ flowchart LR
       V["Voxel<br/>12 shape tools + VoxelWorld"]
       E["Embedded<br/>build tools (off by default)"]
       P["Paint<br/>skeleton: settings + limits, no tools yet (off by default)"]
+      F["AI Friends<br/>skeleton: settings + Ollama probe, no MCP tools (off by default)"]
     end
     VW["VoxelViewerBroadcastService<br/>(WebSocket :8090, loopback by default)"]
   end
@@ -54,6 +55,7 @@ Reading the picture:
 - **Tool-list change notification.** After each reconcile pass, `ToolsetReconcilerService` compares `ToolsetGate.Snapshot()` before and after and, only if the open set differs, calls `IToolListChangedNotifier` once (never at startup or shutdown). `RunStdioAsync` replaces the default no-op with `StdioToolListChangedNotifier`, which sends `notifications/tools/list_changed` on the single long-lived session. Stateless HTTP has no channel that outlives a request, so it keeps the no-op and does not advertise `tools.listChanged`; HTTP clients poll `tools/list`. Push over HTTP waits for the SDK 2.0 evaluation (#77). See ADR-022.
 - **Voxel** brings its own background work (ADR-010), now a start/stop lifecycle rather than a container-started service, which streams world changes to a browser viewer. The agent never talks to that channel.
 
+- **AI Friends** (#186, epic #184) is opt-in and so far a skeleton with **no MCP tools** (the chat will live in the admin plane, ADR-035). `FriendsSettings` (`ollamaUrl`, `allowRemoteOllama`, `defaultModelId`, `requestTimeoutSeconds`; a non-loopback host needs `allowRemoteOllama`, while `localhost`, `127.0.0.0/8`, `::1` and `host.docker.internal` are always allowed, judged by name without DNS). `OllamaProbe` does `GET /api/tags` with a 2 s timeout and sets `friends.llm` in `ComponentStatusRegistry` to `ok`, `unavailable: connection refused`, `unavailable: timed out after 2 s` or `unavailable: HTTP <code>` (never the URL, because `/health` shows it). `FriendsLifecycle` probes once on start and removes the key on stop; no timer, nothing on disk. With AI Friends on and Ollama not running, the host reports degraded; that's expected. Later steps re-probe through the public `ProbeAsync` (F-D after a chat call, F-E a recheck route).
 - **Paint** (#165, ADR-033) is opt-in and so far a skeleton: a catalog entry with a settings validator, `PaintSettings` (defaults, minimums and code ceilings), `PaintLimits` (re-reads its settings on every call) and the `PaintCanvas` singleton (#166): an ordered stroke list behind one lock with a `Revision`, which survives off/on, plus seven tools (`PaintTools`). Strokes are the source of truth; a stroke has a kind (path, rect, ellipse, gradient). The painting is saved to `<desired-state dir>/paint/canvas.json` (`PaintPersistence`: `{version, canvas, strokes}`, atomic temp-and-move write, debounced about 2 s after the last write, flushed by `PaintLifecycle.StopAsync`; loaded once on the process's first start; a corrupt file is renamed `.bad`, a newer version is never overwritten). It has no rendering yet (P-E); P-F adds the viewer.
 
 ## 2. Projects and dependencies
@@ -65,6 +67,7 @@ flowchart TD
   Host --> Voxel["ToolBox.Voxel"] --> Core
   Host --> Embedded["ToolBox.Embedded"] --> Core
   Host --> Paint["ToolBox.Paint<br/>(SkiaSharp)"] --> Core
+  Host --> Friends["ToolBox.Friends<br/>(plain HttpClient, no OllamaSharp yet)"] --> Core
 ```
 
 `ToolBox.Desktop` (Avalonia 12.2.0 GUI shell, ADR-026) is a separate executable. It references `ToolBox.Core` only, never Host or a toolset; the Layer 0 test in `tests/ToolBox.Desktop.Tests` enforces that. It holds the host connection layer (#135, ADR-027) in `Connection/`, with no Avalonia types: `HostLocator` reads `host.json`, accepts only loopback URLs (`LoopbackUrl`) and verifies with `HostProbe`; `AdminClient` (behind `IAdminClient`) calls the admin API with a per-request Bearer token and returns result values (`AdminAccepted`, `AdminConflict`, `AdminProblem`, `AdminUnreachable`, ...) instead of throwing. The window shows the **home page** (#136, ADR-028): `HomeViewModel` polls `GET /status` every 2 s only while the window is visible, through `IHostConnection` (locates the host each tick, reuses one `AdminClient`), and renders a connection banner plus one `ToolsetRowViewModel` per toolset. Toggles send an intent and show `starting`/`stopping` until a poll confirms; polls never overlap. The GUI can also **start and stop the host** (#137, ADR-029): `HostLauncher` spawns `ToolBox.Host --mode background` as a detached child (no shell, no redirected pipes, no job object), waits up to 30 s for `host.json` plus a passing probe, and reads failures from the exit code alone (2 bad mode, 3 port taken, 4 already running = connect). `File → Quit, leave host running` quits the GUI only; `Quit and stop host` calls `POST /shutdown` and never kills by PID. The GUI lives in the **tray** (#138, ADR-030): the window's X hides it (polling stops) and only Quit, app/OS shutdown or Cmd-Q exit; the tray menu is Open, Stop host (shows the window, confirms, stops, GUI stays), Quit (host keeps running). The GUI is **single-instance per user**: `Tray/SingleInstance` takes an exclusive lock file and listens on a current-user-only named pipe that accepts exactly one fixed `activate` message; a second launch sends it and exits. With no tray, X quits as before. **Pages and navigation** (#139): `MainWindowViewModel.CurrentPage` is null for home, otherwise a `PageViewModel` made by `Pages/PageRegistry` (a dictionary from toolset id to factory). An id with no entry gets `GenericToolsetPageViewModel` (state, reason, pinned lock and a JSON settings editor), so every toolset has a page from day one. Home stays alive underneath, so its poll keeps feeding open pages. Clicking a row calls `Open(row)`; the fixed "RAG (coming soon)" entry calls `OpenRag()`, which opens a static stub that is not a toolset (it is absent from `GET /toolsets` and has no toggle). The editor sends `PUT /toolsets/{id}/settings` through `IAdminClient.SetSettingsRawAsync`: a syntax error is caught locally, any other JSON (even a non-object) goes to the server, which decides; a 202 means "Saved, applying…" and the confirmed settings change only with the next poll (ADR-020). Polls update the editor only while it is clean; typed text is never overwritten (a notice plus Reload instead). `ProblemInfo` now carries the problem+json `detail`. **To add a page (S3 voxel, S5 RAG):** one `PageRegistry.Register(id, factory)` call, one `DataTemplate` in `MainWindow.axaml`; registering `rag` replaces the stub. Later S2 issues add more pages.
@@ -311,6 +314,24 @@ flowchart LR
     D2["Docker publish: -r from TARGETARCH"]
   end
 ```
+
+**AI Friends skeleton (#186), Before → After.**
+
+```mermaid
+flowchart LR
+  subgraph Before
+    H1[Host] --> C1["Catalog: basics, voxel, embedded, paint"]
+  end
+  subgraph After
+    H2[Host] --> C2["Catalog: + friends (off by default)"]
+    C2 --> FS["FriendsSettings.Validate / From"]
+    C2 --> FL["FriendsLifecycle"] --> P["OllamaProbe (GET /api/tags, 2 s)"]
+    P --> R["ComponentStatusRegistry: friends.llm"]
+    P --> SRC["IToolsetSettingsSource (per call)"]
+  end
+```
+
+With AI Friends on and Ollama not running, the host reports degraded; that's expected.
 
 linux-arm64 loading is not proven in P-C: Paint is opt-in and Skia loads lazily, and no arm64 job exists. It is a release blocker in P-G (#169).
 

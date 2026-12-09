@@ -14,6 +14,7 @@
     <ProjectReference Include="..\ToolSets\ToolBox.Embedded\ToolBox.Embedded.csproj" />
     <!-- Opt-in like Embedded: in the catalog, composed and started only when enabled (ADR-015). -->
     <ProjectReference Include="..\ToolSets\ToolBox.Paint\ToolBox.Paint.csproj" />
+    <ProjectReference Include="..\ToolSets\ToolBox.Friends\ToolBox.Friends.csproj" />
   </ItemGroup>
 
   <ItemGroup>

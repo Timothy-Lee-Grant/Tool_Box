@@ -9,6 +9,7 @@
     <Project Path="src/ToolSets/ToolBox.Voxel/ToolBox.Voxel.csproj" />
     <Project Path="src/ToolSets/ToolBox.Embedded/ToolBox.Embedded.csproj" />
     <Project Path="src/ToolSets/ToolBox.Paint/ToolBox.Paint.csproj" />
+    <Project Path="src/ToolSets/ToolBox.Friends/ToolBox.Friends.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ToolBox.Core.Tests/ToolBox.Core.Tests.csproj" />
@@ -16,6 +17,7 @@
     <Project Path="tests/ToolBox.Voxel.Tests/ToolBox.Voxel.Tests.csproj" />
     <Project Path="tests/ToolBox.Embedded.Tests/ToolBox.Embedded.Tests.csproj" />
     <Project Path="tests/ToolBox.Paint.Tests/ToolBox.Paint.Tests.csproj" />
+    <Project Path="tests/ToolBox.Friends.Tests/ToolBox.Friends.Tests.csproj" />
     <Project Path="tests/ToolBox.Host.Tests/ToolBox.Host.Tests.csproj" />
     <Project Path="tests/ToolBox.E2E.Tests/ToolBox.E2E.Tests.csproj" />
     <Project Path="tests/ToolBox.Desktop.Tests/ToolBox.Desktop.Tests.csproj" />
