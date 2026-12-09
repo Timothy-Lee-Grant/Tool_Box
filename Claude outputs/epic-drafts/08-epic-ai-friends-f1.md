@@ -8,14 +8,14 @@ Full design, the reviewed decisions and the later stages: [`Documentation/Brains
 
 ### Tasks
 
-- [ ] F-A: Spike + ADR: streaming chat from the Host to Ollama through `IChatClient`, SSE through the admin guard, model measurements on the 8 GB Mac
-- [ ] F-B: `ToolBox.Friends` skeleton: project, catalog entry, settings with validation, lifecycle that reports Ollama's health
-- [ ] F-C: Domain and file stores: characters (Character Card V3), model profiles, user profile, conversations; untrusted imports; real deletion
-- [ ] F-D: Chat engine: prompt builder with a token budget, streaming turn loop, cancellation
-- [ ] F-E: Admin API routes `/api/v1/friends/*` with SSE streaming
-- [ ] F-F: `ToolBox.Chat` terminal client
-- [ ] F-G: GUI AI Friends page with Start chat (macOS launcher, Copy elsewhere)
-- [ ] F-H: End-to-end check with a fake Ollama, Docker `extra_hosts`, README and docs
+- [ ] #185 F-A: Spike + ADR: streaming chat from the Host to Ollama through `IChatClient`, SSE through the admin guard, model measurements on the 8 GB Mac
+- [ ] #186 F-B: `ToolBox.Friends` skeleton: project, catalog entry, settings with validation, lifecycle that reports Ollama's health
+- [ ] #187 F-C: Domain and file stores: characters (Character Card V3), model profiles, user profile, conversations; untrusted imports; real deletion
+- [ ] #188 F-D: Chat engine: prompt builder with a token budget, streaming turn loop, cancellation
+- [ ] #189 F-E: Admin API routes `/api/v1/friends/*` with SSE streaming
+- [ ] #190 F-F: `ToolBox.Chat` terminal client
+- [ ] #191 F-G: GUI AI Friends page with Start chat (macOS launcher, Copy elsewhere)
+- [ ] #192 F-H: End-to-end check with a fake Ollama, Docker `extra_hosts`, README and docs
 
 ### Constraints / decisions that apply to every task in this epic
 

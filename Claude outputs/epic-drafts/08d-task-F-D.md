@@ -1,4 +1,4 @@
-Part of epic #EPIC_NUMBER (milestone M10 — AI Friends F1). Design: [`Documentation/Brainstorms/006-AI-Friends.md`](https://github.com/Timothy-Lee-Grant/Tool_Box/blob/next/Documentation/Brainstorms/006-AI-Friends.md).
+Part of epic #184 (milestone M10 — AI Friends F1). Design: [`Documentation/Brainstorms/006-AI-Friends.md`](https://github.com/Timothy-Lee-Grant/Tool_Box/blob/next/Documentation/Brainstorms/006-AI-Friends.md).
 
 ### Goal (Stage 1)
 
@@ -42,4 +42,4 @@ Discuss only — no plan, no code
 
 - [ ] Write a lecture in Documentation/Learning when this is done
 
-One lecture for the whole epic when #EPIC_NUMBER closes, not per task.
+One lecture for the whole epic when #184 closes, not per task.
