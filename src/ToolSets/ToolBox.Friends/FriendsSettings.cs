@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using ToolBox.Core;
 
 namespace ToolBox.Friends;
@@ -9,7 +8,7 @@ namespace ToolBox.Friends;
 /// AI Friends' settings (ADR-032, ADR-033). A missing key means "default". Model knobs (keep_alive, num_ctx)
 /// are not here: they belong to the model profile (F-C).
 /// </summary>
-public sealed partial record FriendsSettings(
+public sealed record FriendsSettings(
     string OllamaUrl, bool AllowRemoteOllama, string DefaultModelId, int RequestTimeoutSeconds)
 {
     public const string ToolsetId = "friends";
@@ -26,9 +25,6 @@ public sealed partial record FriendsSettings(
     public const int CeilingTimeout = 600;
 
     public static FriendsSettings Defaults { get; } = new(DefaultUrl, false, DefaultModel, DefaultTimeout);
-
-    [GeneratedRegex("^[a-z0-9-]{1,64}$")]
-    private static partial Regex ModelIdShape();
 
     /// <summary>
     /// Pure and cheap, never resolves DNS (it runs on every roster refresh, even while the toolset is off):
@@ -52,7 +48,7 @@ public sealed partial record FriendsSettings(
                         errors.Add(new(key, "must be true or false"));
                     break;
                 case ModelKey:
-                    if (value.ValueKind != JsonValueKind.String || !ModelIdShape().IsMatch(value.GetString()!))
+                    if (value.ValueKind != JsonValueKind.String || !FriendsIds.IsValid(value.GetString()))
                         errors.Add(new(key, "must be 1 to 64 characters: lowercase letters, digits and '-'"));
                     break;
                 case TimeoutKey:
@@ -76,7 +72,7 @@ public sealed partial record FriendsSettings(
         if (settings.TryGetValue(UrlKey, out var u) && CheckUrl(u, allowRemote) is null) url = u.GetString()!;
 
         string model = settings.TryGetValue(ModelKey, out var m)
-            && m.ValueKind == JsonValueKind.String && ModelIdShape().IsMatch(m.GetString()!)
+            && m.ValueKind == JsonValueKind.String && FriendsIds.IsValid(m.GetString())
             ? m.GetString()! : DefaultModel;
 
         int timeout = settings.TryGetValue(TimeoutKey, out var t) && TryInt(t, out int n)
