@@ -110,30 +110,47 @@ memory_pressure | tail -n 5
 sysctl vm.swapusage
 ```
 
-## 4. Results (fill in and commit)
+## 4. Results
 
 First-token latency is `load_s + prompt_eval_s`. Warm rows: use the median of three.
 
-| Model | num_ctx | Cold/warm | First-token (s) | Tokens/s | Words/s | `ollama ps` PROCESSOR | SIZE | Memory pressure / swap | Notes |
+**Measured 2026-12-08** on a MacBook Air M2 (Mac14,2, 8 GB), macOS 27.2.1, Ollama 0.40.21, `keep_alive` 10m, models stored on the T7. Collected with a local script that automates sections 3 and 5 (cold run after `ollama stop`, then three warm runs; GPU share read from `/api/ps` as `size_vram / size`). The thinking model (qwen3.5:4b) was sent `think:false`, which is how AI Friends will run it (ADR-035); the others had `think` omitted. Warm rows are the median of three.
+
+| Model | num_ctx | Cold/warm | First-token (s) | Tokens/s | Words/s | GPU % (`ollama ps` PROCESSOR) | SIZE (GB) | Swap used / memory free | Notes |
 |---|---|---|---|---|---|---|---|---|---|
-| llama3.2:3b | 4096 | cold | | | | | | | |
-| llama3.2:3b | 4096 | warm | | | | | | | |
-| llama3.2:3b | 8192 | cold | | | | | | | |
-| llama3.2:3b | 8192 | warm | | | | | | | |
-| qwen3.5:4b (or qwen3:4b) | 4096 | cold | | | | | | | |
-| qwen3.5:4b (or qwen3:4b) | 4096 | warm | | | | | | | |
-| qwen3.5:4b (or qwen3:4b) | 8192 | cold | | | | | | | |
-| qwen3.5:4b (or qwen3:4b) | 8192 | warm | | | | | | | |
-| gemma3:4b | 4096 | cold | | | | | | | |
-| gemma3:4b | 4096 | warm | | | | | | | |
-| gemma3:4b | 8192 | cold | | | | | | | |
-| gemma3:4b | 8192 | warm | | | | | | | |
+| llama3.2:3b | 4096 | cold | 5.88 | 38.6 | 31.1 | 100 | 2.56 | 2778M / 19% | |
+| llama3.2:3b | 4096 | warm | 0.03 | 39.5 | 31.4 | 100 | 2.56 | 2770M / 19% | |
+| llama3.2:3b | 8192 | cold | 2.10 | 39.3 | 32.3 | 100 | 3.04 | 3001M / 18% | |
+| llama3.2:3b | 8192 | warm | 0.03 | 38.6 | 32.2 | 100 | 3.04 | 3003M / 15% | |
+| qwen3.5:4b | 4096 | cold | 11.43 | 22.8 | 20.3 | 100 | 4.07 | 4288M / 18% | `think:false` sent |
+| qwen3.5:4b | 4096 | warm | 0.05 | 23.1 | 18.5 | 100 | 4.09 | 4200M / 15% | `think:false` sent |
+| qwen3.5:4b | 8192 | cold | 7.75 | 23.1 | 19.7 | 100 | 4.07 | 4445M / 20% | `think:false` sent |
+| qwen3.5:4b | 8192 | warm | 0.05 | 22.6 | 18.4 | 100 | 4.10 | 4230M / 12% | `think:false` sent; one warm run had a 1.62 s first token (memory pressure) |
+| gemma3:4b | 4096 | cold | 9.12 | 29.7 | 20.7 | 93 | 2.43 | 4158M / 18% | not fully on the GPU |
+| gemma3:4b | 4096 | warm | 0.10 | 29.5 | 19.6 | 93 | 2.43 | 4134M / 21% | not fully on the GPU |
+| gemma3:4b | 8192 | cold | 4.88 | 28.1 | 19.4 | 90 | 2.44 | 4054M / 19% | not fully on the GPU |
+| gemma3:4b | 8192 | warm | 0.10 | 29.0 | 20.0 | 90 | 2.44 | 4030M / 20% | not fully on the GPU |
 
-Machine warm at start? (yes/no): 
+Machine warm at start? (yes/no): no (no thermal or performance warnings recorded before or after). The Mac was already using about 2.7 GB of swap before the first run.
 
-**Recommended default (model, `num_ctx`, `keep_alive`):** 
+**Sample replies** (warm run 1, num_ctx 4096), to judge how well each model stays in character as Juniper:
 
-**Fallback if the default ever reports less than 100% GPU:** 
+- **llama3.2:3b**: "I've been thinking about the fog that rolled in today and how it makes everything smell damp and cozy. Like, have you ever noticed how a foggy day can make you want to curl up with a good book and a cup of tea?"
+- **qwen3.5:4b**: "Greeting you with a low tide; clear skies for the mood today. Your brain being mush sounds like heavy fog on this coast, but I hear you. Try listening for the rain tapping a rhythm on an old window pane or picture your first sourdough loaf finally rising perfectly, that scent of yeast and rain? What was one small thing you saw today before you went home?"
+- **gemma3:4b**: "Ugh, mush, right? That's a solid descriptor. Okay. How about this? The tide's pulling out right now, revealing all sorts of little shells and stones. Just... quiet and clean, you know? Want a biscuit? I'm wrestling with sourdough again, so it's either perfect or a sticky disaster."
+
+### What the numbers say
+
+- **Speed is not the constraint.** Every model writes 18–32 words per second, several times faster than anyone reads (about 4–5 words per second). Warm first-token latency is 0.03–0.12 s for all of them. Cold starts cost 2–11 s, which is what `keep_alive` avoids.
+- **Memory is the constraint.** qwen3.5:4b takes about 4.1 GB and pushed free memory down to 12% with a latency hiccup; with the Tool_Box Host and GUI also running it would be tight. llama3.2:3b is the lightest and grows only 0.5 GB going from num_ctx 4096 to 8192, with no speed cost.
+- **gemma3:4b never ran fully on the GPU** (90–93%), so by this document's rule it can't be the default, even though its reply had the best voice and its speed was fine.
+- **Character quality, one sample each:** qwen3.5:4b used the most of the card (tides, fog, sourdough, one question at the end) but ran past the ~60-word limit and opened awkwardly; gemma3:4b sounded the most like a friend; llama3.2:3b was natural but used the card less. One sample is not a verdict: comparing models on the same character is exactly what model profiles are for.
+
+**Recommended default (model, `num_ctx`, `keep_alive`):** `llama3.2:3b`, `num_ctx` 8192, `keep_alive` 10m. Fastest, lightest, 100% GPU at both window sizes, and the larger window gives a friend about twice the conversation history for 0.5 GB. `think` is not sent.
+
+**Also seeded as optional profiles (not the default):** `qwen3.5:4b` at `num_ctx` 4096 with `think: false` (most in character, heaviest; use with other apps closed) and `gemma3:4b` at `num_ctx` 4096 (best voice in the sample; not fully on the GPU on this Mac).
+
+**Fallback if the default ever reports less than 100% GPU:** `llama3.2:3b` at `num_ctx` 4096 (2.56 GB); if that also fails, close other apps or restart the Mac to clear swap before trying again.
 
 ## 5. The `think` probe
 
@@ -158,8 +175,10 @@ done
 
 | Model | Ollama version | `think:false` | `think:true` | field omitted | Error text (if any) |
 |---|---|---|---|---|---|
-| llama3.2:3b | | | | | |
-| gemma3:4b | | | | | |
-| qwen3.5:4b (or qwen3:4b) | | | | | |
+| llama3.2:3b | 0.40.21 | 200 | 400 | 200 | `think:true`: "llama3.2:3b" does not support thinking |
+| gemma3:4b | 0.40.21 | 200 | 400 | 200 | `think:true`: "gemma3:4b" does not support thinking |
+| qwen3.5:4b | 0.40.21 | 200 | 200 | 200 | |
 
 Record HTTP status per cell (200 or 400). If `think:false` is a 400 on a non-thinking model, the "send only when set" rule is confirmed as necessary; if it is 200, the rule is still harmless.
+
+**Result (Ollama 0.40.21):** `think:false` is accepted (200) by the non-thinking models; only `think:true` is rejected (400). So on this version the "send only when set" rule isn't strictly needed for `false`, but it stays: it costs nothing, it prevents the 400 if a profile ever sets `true` on a non-thinking model, and the community reports suggest older versions behaved differently.
