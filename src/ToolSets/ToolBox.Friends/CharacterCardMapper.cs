@@ -117,8 +117,17 @@ public static class CharacterCardMapper
             }
             else
             {
-                if (tb["provenance"] is JsonValue pv && pv.TryGetValue(out string? ps)
-                    && Enum.TryParse(ps, ignoreCase: true, out Provenance parsed)) { provenance = parsed; tb.Remove("provenance"); }
+                if (tb.TryGetPropertyValue("provenance", out var pn))
+                {
+                    // Only the two names count. Enum.TryParse would also accept "1" or "7" (numbers), so match names by hand.
+                    // Anything else makes the file "bad": the store skips and reports it rather than guess a provenance.
+                    string? ps = pn is JsonValue pv && pv.TryGetValue(out string? s0) ? s0 : null;
+                    string? match = ps is null ? null : Enum.GetNames<Provenance>().FirstOrDefault(n => n.Equals(ps, StringComparison.OrdinalIgnoreCase));
+                    if (match is null)
+                    { error = "\"provenance\" must be \"authored\" or \"imported\""; return false; }
+                    provenance = Enum.Parse<Provenance>(match);
+                    tb.Remove("provenance");
+                }
                 trustedBy = TakeString(tb, "trustedBy");
                 defaultModel = TakeString(tb, "defaultModelId");
                 if (defaultModel is not null && !FriendsIds.IsValid(defaultModel)) defaultModel = null;

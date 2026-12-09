@@ -25,7 +25,7 @@ public sealed class FriendsLifecycleTests
     }
 
     private static (FriendsLifecycle, OllamaProbe, ComponentStatusRegistry, FakeSettings, Handler) Make(
-        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send, TimeSpan? timeout = null)
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send, TimeSpan? timeout = null, TempStorage? storage = null)
     {
         var settings = new FakeSettings();
         var registry = new ComponentStatusRegistry();
@@ -34,7 +34,8 @@ public sealed class FriendsLifecycleTests
         {
             Timeout = timeout ?? TimeSpan.FromSeconds(2),
         };
-        return (new FriendsLifecycle(probe), probe, registry, settings, handler);
+        storage ??= new TempStorage();
+        return (new FriendsLifecycle(probe, new FriendsSeeder(new FriendsFiles(storage))), probe, registry, settings, handler);
     }
 
     private static Task<HttpResponseMessage> Respond(HttpStatusCode c) =>
@@ -128,14 +129,43 @@ public sealed class FriendsLifecycleTests
     }
 
     [Fact]
-    public async Task Nothing_is_written_to_disk()
+    public async Task Nothing_is_written_to_disk_while_the_toolset_has_never_been_started()
     {
-        string before = Directory.GetCurrentDirectory();
-        var files = Directory.GetFileSystemEntries(before).Length;
-        var (life, _, _, _, _) = Make((_, _) => Respond(HttpStatusCode.OK));
-        await life.StartAsync(default);
+        using var storage = new TempStorage();
+        var (life, _, _, _, _) = Make((_, _) => Respond(HttpStatusCode.OK), storage: storage);
         await life.StopAsync(default);
-        Assert.Equal(files, Directory.GetFileSystemEntries(before).Length);
+        Assert.False(Directory.Exists(storage.DirectoryFor("friends")));
+    }
+
+    [Fact]
+    public async Task Seeding_happens_on_first_start_only()
+    {
+        using var storage = new TempStorage();
+        var (life, _, _, _, _) = Make((_, _) => Respond(HttpStatusCode.OK), storage: storage);
+        await life.StartAsync(default);
+        string juniper = Path.Combine(storage.DirectoryFor("friends"), "characters", "juniper.json");
+        Assert.True(File.Exists(juniper));
+
+        File.Delete(juniper);
+        await life.StopAsync(default);
+        await life.StartAsync(default);
+        Assert.False(File.Exists(juniper));
+    }
+
+    [Fact]
+    public async Task A_disk_error_while_seeding_fails_start_with_a_reason_that_has_no_path()
+    {
+        using var storage = new TempStorage();
+        string blocker = Path.Combine(storage.Root, "blocker");
+        File.WriteAllText(blocker, "a file where the folder should go");
+        var blocked = new TempStorage.Fixed(Path.Combine(blocker, "friends"));
+        var settings = new FakeSettings();
+        var probe = new OllamaProbe(settings, new ComponentStatusRegistry(), new HttpClient(new Handler((_, _) => Respond(HttpStatusCode.OK))));
+        var life = new FriendsLifecycle(probe, new FriendsSeeder(new FriendsFiles(blocked)));
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => life.StartAsync(default));
+        Assert.Contains("could not prepare its data folder", ex.Message);
+        Assert.DoesNotContain(storage.Root, ex.Message);
     }
 
     [Fact]
