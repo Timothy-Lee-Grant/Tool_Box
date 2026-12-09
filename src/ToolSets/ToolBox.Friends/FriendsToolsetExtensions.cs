@@ -25,7 +25,7 @@ public static class FriendsToolsetExtensions
             sp.GetRequiredService<ToolBox.Core.Health.ComponentStatusRegistry>(),
             new HttpClient()));
         builder.Services.AddSingleton<IToolsetLifecycle, FriendsLifecycle>();
-        builder.Services.AddToolsetDescriptor(name: "AI Friends", description: Description);
+        builder.Services.AddToolsetDescriptor(name: "Friends", description: Description);
         return builder;
     }
 }
