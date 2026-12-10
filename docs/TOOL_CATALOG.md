@@ -71,7 +71,7 @@ Settings (admin `PUT /api/v1/toolsets/paint/settings`, whole-object replace, a m
 
 ## Toolset: AI Friends
 
-Chat with local AI characters running on your own Ollama (epic #184). **It has no MCP tools**: the chat is in the admin plane (ADR-035), so nothing is added to `tools/list`. Off by default. For now it only reports whether Ollama is reachable as `friends.llm` in `/health` and `/status` `components`: `ok`, `unavailable: connection refused`, `unavailable: timed out after 2 s` or `unavailable: HTTP <code>`. With AI Friends on and Ollama not running, the host reports degraded; that's expected.
+Chat with local AI characters running on your own Ollama (epic #184). **It has no MCP tools**: the chat is in the admin plane (ADR-035), so nothing is added to `tools/list`. Off by default. The chat engine exists in code (#188) but has no routes until F-E. It reports whether Ollama is reachable as `friends.llm` in `/health` and `/status` `components`: `ok`, `unavailable: connection refused`, `unavailable: timed out after 2 s` or `unavailable: HTTP <code>`. With AI Friends on and Ollama not running, the host reports degraded; that's expected.
 
 Settings (admin `PUT /api/v1/toolsets/friends/settings`, whole-object replace, a missing key means the default; unknown keys and bad values are rejected with 400 `invalid-settings`; read per call):
 

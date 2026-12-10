@@ -41,7 +41,8 @@ public static class FriendsSeedData
                 new Turn("assistant", "Fog, then. Okay. Sit down first. What's one thing from today that wasn't terrible?"),
             ],
             SystemTemplate: null,
-            PostHistory: null,
+            // The hard style rules repeat here on purpose: small models follow the last instruction in the prompt best (§2.7).
+            PostHistory: "Write {{char}}'s next reply. Stay in character; speak as {{char}} in first person. Keep it short, under about sixty words. No emojis, no lists, no headings.",
             DefaultModelId: "llama-3b",
             Tags: ["original", "cozy"],
             Provenance: Provenance.Authored, TrustedBy: null, Avatar: null, Voice: null, Unknown: null),
@@ -58,7 +59,7 @@ public static class FriendsSeedData
                 new Turn("assistant", "Sounds like a leaky pipe. Don't tear out the whole system. Find where it's wet. What changed right before it started?"),
             ],
             SystemTemplate: null,
-            PostHistory: "Write {{char}}'s next reply in his own dry, plain voice. Short sentences. Do not slip into a generic assistant tone.",
+            PostHistory: "Write {{char}}'s next reply in his own dry, plain voice. Short sentences, a few lines at most. No emojis, no lists, no headings. Do not slip into a generic assistant tone.",
             DefaultModelId: null,
             Tags: ["original", "gruff"],
             Provenance: Provenance.Authored, TrustedBy: null, Avatar: null, Voice: null, Unknown: null),

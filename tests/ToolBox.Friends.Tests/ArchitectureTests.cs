@@ -2,11 +2,11 @@ namespace ToolBox.Friends.Tests;
 
 /// <summary>
 /// Review point from F-A: every OllamaSharp type stays inside ONE adapter class (added in F-D), so the engine
-/// sees only IChatClient and ModelProfile. The allowlist is empty until that file exists.
+/// sees only IChatClient and ModelProfile. The allowlist is exactly that one file.
 /// </summary>
 public sealed class ArchitectureTests
 {
-    private static readonly string[] AllowedFiles = [];
+    private static readonly string[] AllowedFiles = ["OllamaChatOptions.cs"];
 
     [Fact]
     public void No_source_file_in_Friends_references_OllamaSharp_except_the_allowlist()

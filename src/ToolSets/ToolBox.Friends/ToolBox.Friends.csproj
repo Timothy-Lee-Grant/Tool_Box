@@ -7,9 +7,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The IMcpServerBuilder registration extension, as in the other toolsets. No OllamaSharp or
-         Microsoft.Extensions.AI yet: the probe is a plain HttpClient GET, and the model client arrives in F-D. -->
+    <!-- The IMcpServerBuilder registration extension, as in the other toolsets. -->
     <PackageReference Include="ModelContextProtocol" Version="1.4.1" />
+    <!-- The model seam (ADR-035). One package line, pinned together; the vendor client is used in one adapter file only. -->
+    <PackageReference Include="Microsoft.Extensions.AI" Version="10.11.1" />
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="10.11.1" />
+    <PackageReference Include="OllamaSharp" Version="5.5.2" />
   </ItemGroup>
 
 </Project>

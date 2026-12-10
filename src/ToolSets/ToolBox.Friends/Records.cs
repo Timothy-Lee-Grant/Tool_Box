@@ -63,9 +63,13 @@ public sealed record Conversation(
 
 public sealed record Usage(int PromptTokens, int CompletionTokens, long Ms);
 
-/// <summary><see cref="ModelId"/> records which model wrote it ("" for user messages). <see cref="Emotion"/> is reserved.</summary>
+/// <summary>
+/// <see cref="ModelId"/> records which model wrote it ("" for user messages). <see cref="Emotion"/> is reserved.
+/// <see cref="Interrupted"/> is true for a reply the user cut off; it is omitted from the file when false, so older files load unchanged.
+/// </summary>
 public sealed record Message(
-    string Id, DateTimeOffset At, Role Role, string Text, string ModelId, string? Emotion, Usage? Usage);
+    string Id, DateTimeOffset At, Role Role, string Text, string ModelId, string? Emotion, Usage? Usage,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Interrupted = false);
 
 /// <summary>Defined for F2, unused until then. <see cref="Embedding"/> is reserved (F3).</summary>
 public sealed record MemoryItem(

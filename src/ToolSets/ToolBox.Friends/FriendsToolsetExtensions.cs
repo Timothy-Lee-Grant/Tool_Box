@@ -30,6 +30,17 @@ public static class FriendsToolsetExtensions
         builder.Services.AddSingleton<IModelProfileStore, ModelProfileStore>();
         builder.Services.AddSingleton<IUserProfileStore, UserProfileStore>();
         builder.Services.AddSingleton<IConversationStore, ConversationStore>();
+        builder.Services.AddSingleton<ITokenCounter, CharsPerFourTokenCounter>();
+        builder.Services.AddSingleton<PromptBuilder>();
+        builder.Services.AddSingleton<IChatClientFactory>(sp => new OllamaChatClientFactory(sp.GetRequiredService<IToolsetSettingsSource>()));
+        builder.Services.AddSingleton<IFriendsLlmStatus>(sp => new FriendsLlmStatus(
+            sp.GetRequiredService<OllamaProbe>(), sp.GetRequiredService<ToolBox.Core.Health.ComponentStatusRegistry>()));
+        builder.Services.AddSingleton(sp => new ChatEngine(
+            sp.GetRequiredService<ICharacterStore>(), sp.GetRequiredService<IModelProfileStore>(),
+            sp.GetRequiredService<IUserProfileStore>(), sp.GetRequiredService<IConversationStore>(),
+            sp.GetRequiredService<FriendsFiles>(), sp.GetRequiredService<PromptBuilder>(),
+            sp.GetRequiredService<IChatClientFactory>(), sp.GetRequiredService<IFriendsLlmStatus>(),
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<ChatEngine>>()));
         builder.Services.AddSingleton<FriendsSeeder>();
         builder.Services.AddSingleton<IToolsetLifecycle, FriendsLifecycle>();
         builder.Services.AddToolsetDescriptor(name: "Friends", description: Description);
