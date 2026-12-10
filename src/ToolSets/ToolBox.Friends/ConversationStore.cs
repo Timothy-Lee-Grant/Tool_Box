@@ -22,6 +22,8 @@ public interface IConversationStore
     Task<Message?> AppendAsync(string id, Message message, CancellationToken ct = default);
     Task<bool> UpdateMessageAsync(string id, string messageId, string newText, CancellationToken ct = default);
     Task<bool> DeleteMessageAsync(string id, string messageId, CancellationToken ct = default);
+    /// <summary>Changes the header's model profile (a validated id). False when the conversation does not exist.</summary>
+    Task<bool> SetModelAsync(string id, string modelId, CancellationToken ct = default);
     /// <summary>Real deletion: the file is removed.</summary>
     Task<bool> DeleteAsync(string id, CancellationToken ct = default);
 }
@@ -237,7 +239,14 @@ public sealed class ConversationStore(FriendsFiles files) : IConversationStore
     public Task<bool> DeleteMessageAsync(string id, string messageId, CancellationToken ct = default) =>
         RewriteAsync(id, messages => messages.RemoveAll(m => m.Id == messageId) > 0, ct);
 
-    private async Task<bool> RewriteAsync(string id, Func<List<Message>, bool> change, CancellationToken ct)
+    public Task<bool> SetModelAsync(string id, string modelId, CancellationToken ct = default)
+    {
+        FriendsFiles.RequireValidId(modelId, "model profile id");
+        return RewriteAsync(id, _ => true, ct, header => header with { ModelId = modelId });
+    }
+
+    private async Task<bool> RewriteAsync(string id, Func<List<Message>, bool> change, CancellationToken ct,
+        Func<Conversation, Conversation>? changeHeader = null)
     {
         FriendsFiles.RequireValidId(id, "conversation id");
         string path = PathOf(id);
@@ -251,7 +260,7 @@ public sealed class ConversationStore(FriendsFiles files) : IConversationStore
             if (!change(parsed.Messages)) return false;
 
             if (parsed.NeedsBackupBeforeRewrite) files.Backup(path);   // the rewrite drops the unreadable lines for good
-            var header = parsed.Header with { UpdatedAt = files.Time.GetUtcNow() };
+            var header = (changeHeader?.Invoke(parsed.Header) ?? parsed.Header) with { UpdatedAt = files.Time.GetUtcNow() };
             var sb = new StringBuilder(ToLine("conversation", header, withVersion: true)).Append('\n');
             foreach (var m in parsed.Messages) sb.Append(ToLine("message", m, withVersion: false)).Append('\n');
             files.WriteTextAtomic(path, sb.ToString());
