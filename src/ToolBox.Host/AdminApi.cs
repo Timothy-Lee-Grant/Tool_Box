@@ -7,6 +7,7 @@ using ToolBox.Core;
 using ToolBox.Core.Admin;
 using ToolBox.Core.Health;
 using ToolBox.Core.Toolsets;
+using ToolBox.Friends.Admin;
 
 namespace ToolBox.Host;
 
@@ -147,6 +148,10 @@ internal static class AdminApi
             });
             return Results.Json(new { shutdown = "requested" }, statusCode: StatusCodes.Status202Accepted);
         });
+
+        // Toolset-owned admin routes (ADR-035/037): one explicit call per toolset that has routes, inside this group,
+        // so they sit behind the plane and guard middlewares like everything above.
+        FriendsAdminEndpoints.Map(group);
 
         return group;
     }

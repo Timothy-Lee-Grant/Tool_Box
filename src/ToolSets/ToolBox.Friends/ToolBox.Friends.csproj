@@ -3,6 +3,11 @@
   <!-- Shared settings come from Directory.Build.props -->
 
   <ItemGroup>
+    <!-- The admin routes (Admin/) use minimal-API types. Core stays ASP.NET-free (ADR-003); only this toolset needs the framework (ADR-037). -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\ToolBox.Core\ToolBox.Core.csproj" />
   </ItemGroup>
 
