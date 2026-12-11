@@ -87,7 +87,8 @@ public sealed class FriendsAdminSkeletonTests : IDisposable
 
         var recheck = await _h.Json(HttpMethod.Post, "/friends/recheck");
         string llm = (string)recheck["llm"]!;
-        Assert.Equal("unavailable: cannot connect", llm);
+        // Linux refuses the connection at once; Windows silently drops it until the probe times out.
+        Assert.StartsWith("unavailable: ", llm);
         Assert.DoesNotContain("127.0.0.1", llm);
 
         var status = await _h.Json(HttpMethod.Get, "/friends/status");
