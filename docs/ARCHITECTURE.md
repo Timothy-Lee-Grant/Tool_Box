@@ -226,6 +226,16 @@ Defined in one place, `src/ToolBox.Host/Ports/PortTable.cs`. Every port and bind
 
 ### Admin API: control plane vs data plane (ADR-019)
 
+*Friends routes (#189, ADR-037):* the toolset owns its admin routes and the Host calls one mapping method inside the admin group, so they sit behind the same guards.
+
+```mermaid
+flowchart LR
+  C[Client + token] --> G[Plane separation + admin guard]
+  G --> A["AdminApi.MapAdminApi: health, status, toolsets, ..."]
+  A -->|"FriendsAdminEndpoints.Map(group)"| F["/api/v1/friends group<br/>filter: toolset on? else 409 toolset-off"]
+  F --> S[Stores, ChatEngine, OllamaProbe]
+```
+
 *Direction (ADR-035, #185):* the admin port's purpose widens to the control plane **plus private user-facing APIs (loopback, token-guarded)**, so the planned AI Friends chat (SSE over `POST /api/v1/friends/...`, no MCP tools) sits behind the same guards. The spike proved SSE passes through both middlewares per event. Structure does not change yet.
 
 The HTTP host opens a **second loopback endpoint** on the same `WebApplication`. Agents use MCP (data plane); the GUI and curl use `/api/v1` (control plane). Agents have no route to the control plane, which enforces epic #23 decision 7.
@@ -270,6 +280,7 @@ Per request, in order:
 | `PUT /api/v1/toolsets/{id}/settings` | Body is a JSON object that replaces the toolset's settings; 202; allowed on a pinned toolset. 400 `invalid-settings` (with `errors: [{key, message}]` and a readable `detail`) when the toolset's own validator objects; 500 `settings-validator-failed` if that validator throws (ADR-032) |
 | `POST /api/v1/reconcile` | Requests a reconcile; no write; 202 |
 | `POST /api/v1/token/rotate` | Replaces the token file; 204, no body; the old token stops working at once |
+| `GET /api/v1/friends/status`, `POST /api/v1/friends/recheck` | AI Friends (#189, ADR-037). Owned by the toolset (`ToolBox.Friends/Admin/`), mapped by one `FriendsAdminEndpoints.Map(group)` call. A group filter answers `409 toolset-off` unless the toolset is on. `status` returns `{llm}` (the last probe label or null); `recheck` probes now and returns `{llm}` (200 even when Ollama is down). More routes (characters, models, user, conversations, SSE chat) arrive in the next steps of #189 |
 
 The admin API is the single writer of the desired-state file (ADR-017). Every write is one critical section under `AdminWriteService`'s lock: validate (404 unknown id, 409 pin, 400 body, 400 settings via the catalog entry's optional `ValidateSettings`, ADR-032) → `Load` → change one toolset → `Save` → `RequestReconcile()` → 202. The 202 body describes the state just saved, because `DesiredRosterSource`'s cached view is stale until the reconciler loop refreshes. Errors are `application/problem+json` with a stable `code` (ADR-020). The routes are not MCP tools (decision 7), and `/health` on the MCP port still shows neither `settings` nor `pinnedBy`.
 

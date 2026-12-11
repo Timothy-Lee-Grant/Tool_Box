@@ -42,3 +42,6 @@
 /tests/ToolBox.Desktop.Tests/Connection/ @Timothy-Lee-Grant
 /src/ToolBox.Desktop/Tray/ @Timothy-Lee-Grant
 /tests/ToolBox.Desktop.Tests/Tray/ @Timothy-Lee-Grant
+# AI Friends admin routes (#189, ADR-037): admin-plane code that lives in a toolset, so it is named here by path.
+/src/ToolSets/ToolBox.Friends/Admin/ @Timothy-Lee-Grant
+/tests/ToolBox.Host.Tests/FriendsAdmin/ @Timothy-Lee-Grant
