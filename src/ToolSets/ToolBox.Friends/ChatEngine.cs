@@ -121,7 +121,9 @@ public sealed class ChatEngine(
             {
                 bool moved;
                 try { moved = await e.MoveNextAsync().ConfigureAwait(false); }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
+                // Once the caller has cancelled, ANY exception is part of the cancellation: the HTTP stream may surface an
+                // IOException ("response ended prematurely") instead of OperationCanceledException. Not a model failure.
+                catch (Exception) when (ct.IsCancellationRequested) { break; }
                 catch (Exception ex) { failure = ex; break; }
                 if (!moved) break;
 

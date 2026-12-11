@@ -231,6 +231,45 @@ public sealed class ChatEngineTests
         await Task.CompletedTask;   // ends without throwing, like OllamaSharp may
     }
 
+    private static async IAsyncEnumerable<ChatResponseUpdate> ThenThrowIo(Action? afterTokens, params string[] pieces)
+    {
+        foreach (var p in pieces) yield return new ChatResponseUpdate(ChatRole.Assistant, p);
+        afterTokens?.Invoke();
+        await Task.CompletedTask;
+        throw new IOException("The response ended prematurely.");
+    }
+
+    [Fact]
+    public async Task An_IOException_after_the_caller_cancelled_is_cancellation_not_a_model_error()
+    {
+        using var rig = new Rig();
+        using var cts = new CancellationTokenSource(Overall);
+        rig.Clients.Script = (_, _) => ThenThrowIo(cts.Cancel, "Hel", "lo");
+
+        var events = await rig.Drain(rig.Engine.SendAsync(rig.ConversationId, "hi", cts.Token));
+
+        Assert.Empty(events.OfType<ChatEvent.Error>());
+        Assert.True(Assert.Single(events.OfType<ChatEvent.Done>()).Interrupted);
+        var m = (await rig.Saved())[1];
+        Assert.Equal("Hello", m.Text);
+        Assert.True(m.Interrupted);
+        Assert.Equal(0, rig.Status.Rechecks);
+    }
+
+    [Fact]
+    public async Task The_same_IOException_without_cancellation_is_still_a_model_error()
+    {
+        using var rig = new Rig();
+        rig.Clients.Script = (_, _) => ThenThrowIo(null, "Hel", "lo");
+
+        var events = await rig.Send("hi");
+
+        Assert.Equal("model-error", Assert.Single(events.OfType<ChatEvent.Error>()).Code);
+        Assert.Empty(events.OfType<ChatEvent.Done>());
+        Assert.Equal([Role.User], (await rig.Saved()).Select(m => m.Role));
+        Assert.Equal(1, rig.Status.Rechecks);
+    }
+
     [Fact]
     public async Task Cancelling_before_any_token_saves_no_reply_but_keeps_the_user_message()
     {
