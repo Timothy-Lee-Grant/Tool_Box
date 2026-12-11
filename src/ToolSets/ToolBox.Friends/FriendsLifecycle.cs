@@ -14,6 +14,7 @@ public sealed class FriendsLifecycle(OllamaProbe probe, FriendsSeeder seeder) : 
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        probe.Activate();
         await probe.ProbeAsync(cancellationToken).ConfigureAwait(false);
         try { await seeder.EnsureSeededAsync(cancellationToken).ConfigureAwait(false); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

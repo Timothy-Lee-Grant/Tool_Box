@@ -286,6 +286,99 @@ public sealed class ChatEngineTests
         Assert.Empty(events.OfType<ChatEvent.Error>());
     }
 
+    // ---- Cancel(conversationId) ----
+
+    [Fact]
+    public async Task Cancel_with_tokens_saves_the_partial_as_interrupted_and_frees_the_lock()
+    {
+        using var rig = new Rig();
+        CancellationToken modelToken = default;
+        rig.Clients.Script = (_, ct) => ThenHang(t => modelToken = t, ct, "Hel", "lo ");
+        var events = new List<ChatEvent>();
+        bool cancelled = false;
+
+        await foreach (var e in rig.Engine.SendAsync(rig.ConversationId, "hi"))
+        {
+            events.Add(e);
+            if (e is ChatEvent.Token { Text: "lo " }) cancelled = rig.Engine.Cancel(rig.ConversationId);
+        }
+
+        Assert.True(cancelled);
+        Assert.True(modelToken.IsCancellationRequested);
+        Assert.True(Assert.Single(events.OfType<ChatEvent.Done>()).Interrupted);
+        var saved = await rig.Saved();
+        Assert.Equal("Hello ", saved[1].Text);
+        Assert.True(saved[1].Interrupted);
+        rig.Clients.Script = (_, _) => Tokens("fine");
+        await rig.Send("again");
+    }
+
+    [Fact]
+    public async Task Cancel_before_any_token_ends_with_idle_and_no_done_and_no_error()
+    {
+        using var rig = new Rig();
+        rig.Clients.Script = (_, ct) => ThenHang(_ => { }, ct);
+        var events = new List<ChatEvent>();
+
+        await foreach (var e in rig.Engine.SendAsync(rig.ConversationId, "hi"))
+        {
+            events.Add(e);
+            if (e is ChatEvent.State { Value: "thinking" }) Assert.True(rig.Engine.Cancel(rig.ConversationId));
+        }
+
+        Assert.Equal([Role.User], (await rig.Saved()).Select(m => m.Role));
+        Assert.Empty(events.OfType<ChatEvent.Done>());
+        Assert.Empty(events.OfType<ChatEvent.Error>());
+        Assert.IsType<ChatEvent.State>(events[^1]);
+        Assert.Equal("idle", ((ChatEvent.State)events[^1]).Value);
+    }
+
+    [Fact]
+    public async Task Cancel_when_nothing_is_running_is_false_and_a_second_cancel_is_a_no_op()
+    {
+        using var rig = new Rig();
+        Assert.False(rig.Engine.Cancel(rig.ConversationId));
+        Assert.False(rig.Engine.Cancel("never-seen"));
+
+        rig.Clients.Script = (_, ct) => ThenHang(_ => { }, ct, "a");
+        await foreach (var e in rig.Engine.SendAsync(rig.ConversationId, "hi"))
+            if (e is ChatEvent.Token)
+            {
+                Assert.True(rig.Engine.Cancel(rig.ConversationId));
+                rig.Engine.Cancel(rig.ConversationId);   // second one: must not throw
+            }
+
+        Assert.False(rig.Engine.Cancel(rig.ConversationId));   // finished: nothing running
+    }
+
+    [Fact]
+    public async Task Cancel_racing_the_end_of_a_reply_never_throws_and_the_lock_is_always_released()
+    {
+        using var rig = new Rig();
+        rig.Clients.Script = (_, _) => Tokens("a", "b", "c");
+        for (int i = 0; i < 200; i++)
+        {
+            using var go = new ManualResetEventSlim();
+            var canceller = Task.Run(() =>
+            {
+                go.Wait();
+                for (int k = 0; k < 50; k++) rig.Engine.Cancel(rig.ConversationId);   // must never throw
+            });
+            var events = new List<ChatEvent>();
+            await using (var it = rig.Engine.SendAsync(rig.ConversationId, $"m{i}").GetAsyncEnumerator())
+            {
+                go.Set();
+                while (await it.MoveNextAsync()) events.Add(it.Current);
+            }
+            await canceller;   // surfaces any exception from Cancel
+            Assert.Empty(events.OfType<ChatEvent.Error>());
+
+            // the lock was released: the next send is accepted, not busy
+            var next = rig.Engine.SendAsync(rig.ConversationId, "follow-up");
+            await foreach (var _ in next) { }
+        }
+    }
+
     // ---- busy ----
 
     [Fact]
@@ -388,7 +481,7 @@ public sealed class ChatEngineTests
 
         var err = Assert.Single((await rig.Send("hi")).OfType<ChatEvent.Error>());
 
-        Assert.Equal("model-not-installed", err.Code);
+        Assert.Equal("model-not-pulled", err.Code);
         Assert.Equal("Model llama3.2:3b isn't installed in Ollama. Run: ollama pull llama3.2:3b", err.Message);
     }
 

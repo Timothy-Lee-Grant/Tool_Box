@@ -36,6 +36,20 @@ public sealed class ChatEngine(
     /// <summary>The correction factor now in force for a model profile (1.0 until a real count proves the estimate low).</summary>
     public double CorrectionFactor(string modelProfileId) => _factors.GetValueOrDefault(modelProfileId, 1.0);
 
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _running = new();   // conversation id -> its running reply's cancel source
+
+    /// <summary>
+    /// Cancels the reply now running in a conversation, if any: the partial text is saved as interrupted, exactly as when the
+    /// caller's own token is cancelled. Idempotent and race-safe: a reply that has just ended (its source already removed or
+    /// disposed) counts as "nothing running". Returns whether a running reply was asked to stop.
+    /// </summary>
+    public bool Cancel(string conversationId)
+    {
+        if (conversationId is null || !_running.TryGetValue(conversationId, out var cts)) return false;
+        try { cts.Cancel(); return true; }
+        catch (ObjectDisposedException) { return false; }
+    }
+
     public IAsyncEnumerable<ChatEvent> SendAsync(string conversationId, string text, CancellationToken ct = default) =>
         Start(conversationId, text ?? "", ct);
 
@@ -48,16 +62,23 @@ public sealed class ChatEngine(
         FriendsFiles.RequireValidId(conversationId, "conversation id");
         var gate = _gates.GetOrAdd(conversationId, _ => new SemaphoreSlim(1, 1));
         if (!gate.Wait(0)) throw new ConversationBusyException(conversationId);
-        var lease = new Lease(gate);
-        return new LeasedStream(RunAsync(conversationId, userText, lease, ct), lease);
+        // One owner for the lock and the cancel: the source is linked to the caller's token and lives exactly as long as the lease.
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _running[conversationId] = cts;   // safe to overwrite: we hold the gate, and the previous lease removed itself before releasing it
+        var lease = new Lease(gate, _running, conversationId, cts);
+        return new LeasedStream(RunAsync(conversationId, userText, lease), lease);
     }
 
     private async IAsyncEnumerable<ChatEvent> RunAsync(
         string conversationId, string? userText, Lease lease,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken enumerationToken = default)
     {
         try
         {
+            // Cancelled by the caller's token, by Cancel(), or by the token given to WithCancellation.
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(lease.Token, enumerationToken);
+            var ct = linked.Token;
+
             // ---- load everything; a missing piece is an error event, never an exception ----
             var loaded = await conversations.GetAsync(conversationId, ct).ConfigureAwait(false);
             if (loaded.Value is not { } data) { yield return Fail("conversation-not-found", "That conversation doesn't exist."); yield break; }
@@ -149,7 +170,7 @@ public sealed class ChatEngine(
                 await llmStatus.RecheckAsync(CancellationToken.None).ConfigureAwait(false);
                 logger?.LogWarning("Model call failed for conversation {Conversation}: {Type}", conversationId, failure.GetType().Name);
                 yield return clients.IsModelNotInstalled(failure)
-                    ? Fail("model-not-installed", $"Model {profile.Model} isn't installed in Ollama. Run: ollama pull {profile.Model}")
+                    ? Fail("model-not-pulled", $"Model {profile.Model} isn't installed in Ollama. Run: ollama pull {profile.Model}")
                     : Fail("model-error", "The model didn't finish its reply. Check that Ollama is running, then try again.");
                 yield return new ChatEvent.State("idle");
                 yield break;
@@ -216,10 +237,22 @@ public sealed class ChatEngine(
     private static ChatEvent.Error Fail(string code, string message) => new(code, message);
 
     /// <summary>Releases the conversation's gate exactly once, whichever path ends the run.</summary>
-    private sealed class Lease(SemaphoreSlim gate) : IDisposable
+    private sealed class Lease(
+        SemaphoreSlim gate, ConcurrentDictionary<string, CancellationTokenSource> running, string id, CancellationTokenSource cts) : IDisposable
     {
         private int _released;
-        public void Dispose() { if (Interlocked.Exchange(ref _released, 1) == 0) gate.Release(); }
+        // Cached: the iterator's finally disposes the lease before the enumerator's catch filter runs, and cts.Token throws once disposed.
+        public CancellationToken Token { get; } = cts.Token;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) != 0) return;
+            // Order matters: remove from the map BEFORE disposing, so Cancel can't find a disposed source (and if it
+            // raced and did, it catches ObjectDisposedException); release the gate last, so the next send's source
+            // is never removed by this lease.
+            running.TryRemove(new KeyValuePair<string, CancellationTokenSource>(id, cts));
+            try { cts.Dispose(); }
+            finally { gate.Release(); }
+        }
     }
 
     /// <summary>Wraps the iterator so disposing the enumerator always frees the lock, even if the iterator body never started.</summary>
@@ -230,8 +263,29 @@ public sealed class ChatEngine(
 
         private sealed class Enumerator(IAsyncEnumerator<ChatEvent> e, Lease lease) : IAsyncEnumerator<ChatEvent>
         {
-            public ChatEvent Current => e.Current;
-            public ValueTask<bool> MoveNextAsync() => e.MoveNextAsync();
+            private bool _idleSent, _ended;
+            private ChatEvent? _current;
+            public ChatEvent Current => _current ?? e.Current;
+
+            // A cancel that lands before the model call starts (while loading or saving the user's message) surfaces as an
+            // OperationCanceledException from the store. That is still just "cancelled": end with a plain idle, not an exception.
+            public async ValueTask<bool> MoveNextAsync()
+            {
+                if (_ended) { _current = null; return false; }
+                try
+                {
+                    _current = null;
+                    return await e.MoveNextAsync().ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (lease.Token.IsCancellationRequested)
+                {
+                    _ended = true;
+                    if (_idleSent) return false;
+                    _idleSent = true;
+                    _current = new ChatEvent.State("idle");
+                    return true;
+                }
+            }
             public async ValueTask DisposeAsync()
             {
                 try { await e.DisposeAsync().ConfigureAwait(false); }
