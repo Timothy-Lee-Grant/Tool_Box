@@ -55,7 +55,7 @@ public sealed class FriendsLifecycleTests
     {
         var (life, _, reg, _, _) = Make((_, _) => throw new HttpRequestException("refused"));
         await life.StartAsync(default);
-        Assert.Equal("unavailable: connection refused", reg.Snapshot()["friends.llm"]);
+        Assert.Equal("unavailable: cannot connect", reg.Snapshot()["friends.llm"]);
     }
 
     [Fact]
@@ -116,6 +116,71 @@ public sealed class FriendsLifecycleTests
         Assert.False(reg.Snapshot().ContainsKey("friends.llm"));
         await life.StartAsync(default);
         Assert.Equal("ok", reg.Snapshot()["friends.llm"]);
+    }
+
+    [Fact]
+    public async Task A_probe_that_finishes_after_Stop_leaves_no_status_behind()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (life, probe, reg, _, _) = Make(async (_, _) =>
+        {
+            started.TrySetResult();
+            await release.Task;
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+
+        var inFlight = probe.ProbeAsync(default);
+        await started.Task;
+        await life.StopAsync(default);
+        release.SetResult();
+        await inFlight;
+
+        Assert.False(reg.Snapshot().ContainsKey("friends.llm"));
+        await life.StartAsync(default);   // start re-activates writes
+        Assert.Equal("ok", reg.Snapshot()["friends.llm"]);
+    }
+
+    [Fact]
+    public async Task ListModels_returns_the_pulled_names_and_never_writes_the_status()
+    {
+        var (_, probe, reg, _, _) = Make((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"models":[{"name":"llama3.2:3b"},{"name":"qwen3:4b"},{"nope":1}]}"""),
+        }));
+
+        var (status, names) = await probe.ListModelsAsync(default);
+
+        Assert.Equal("ok", status);
+        Assert.Equal(["llama3.2:3b", "qwen3:4b"], names);
+        Assert.False(reg.Snapshot().ContainsKey("friends.llm"));
+    }
+
+    [Fact]
+    public async Task ListModels_when_unreachable_or_garbled_has_no_names_and_no_url_in_the_status()
+    {
+        foreach (var send in new Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>[]
+        {
+            (_, _) => throw new HttpRequestException("http://localhost:11434 refused"),
+            (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("not json") }),
+            (_, _) => Respond(HttpStatusCode.BadGateway),
+        })
+        {
+            var (_, probe, _, _, _) = Make(send);
+            var (status, names) = await probe.ListModelsAsync(default);
+            Assert.StartsWith("unavailable:", status);
+            Assert.DoesNotContain("localhost", status);
+            Assert.DoesNotContain("11434", status);
+            Assert.Empty(names);
+        }
+    }
+
+    [Fact]
+    public async Task CheckAsync_returns_the_status_without_recording_it()
+    {
+        var (_, probe, reg, _, _) = Make((_, _) => Respond(HttpStatusCode.OK));
+        Assert.Equal("ok", await probe.CheckAsync(default));
+        Assert.False(reg.Snapshot().ContainsKey("friends.llm"));
     }
 
     [Fact]
