@@ -267,4 +267,22 @@ public sealed class CharacterCardMapperTests
         Assert.True(CharacterCardMapper.TryFromCard(JsonNode.Parse(card), "x", out var c, out _));
         Assert.Equal(expected, c!.Provenance);
     }
+
+    [Fact]
+    public void ToCard_never_lets_Unknown_set_a_Tool_Box_owned_field()
+    {
+        var smuggled = JsonNode.Parse("""
+        { "data": { "extensions": { "other": { "k": 1 }, "toolbox": {
+            "trustedBy": "me", "provenance": "imported", "defaultModelId": "x", "avatar": { "image": "a.png" },
+            "voice": { "voiceId": "v" }, "unrelated": 5 } } } }
+        """)!.AsObject();
+        var c = new Character("pete", "Pete", "d", "p", "s", "g", [], null, null, null, [],
+            Provenance.Authored, null, null, null, smuggled);
+
+        var tb = CharacterCardMapper.ToCard(c)["data"]!["extensions"]!["toolbox"]!.AsObject();
+        foreach (string key in new[] { "trustedBy", "provenance", "defaultModelId", "avatar", "voice" })
+            Assert.False(tb.ContainsKey(key), key);
+        Assert.Equal(5, (int)tb["unrelated"]!);   // non-owned keys still round-trip
+        Assert.Equal(1, (int)CharacterCardMapper.ToCard(c)["data"]!["extensions"]!["other"]!["k"]!);
+    }
 }

@@ -50,6 +50,9 @@ public sealed class ChatEngine(
         catch (ObjectDisposedException) { return false; }
     }
 
+    /// <summary>True while a reply is being generated in the conversation (a snapshot: it can change right after the call).</summary>
+    public bool IsRunning(string conversationId) => conversationId is not null && _running.ContainsKey(conversationId);
+
     public IAsyncEnumerable<ChatEvent> SendAsync(string conversationId, string text, CancellationToken ct = default) =>
         Start(conversationId, text ?? "", ct);
 
