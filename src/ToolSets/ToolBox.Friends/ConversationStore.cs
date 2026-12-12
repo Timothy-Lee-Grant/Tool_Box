@@ -116,7 +116,15 @@ public sealed class ConversationStore(FriendsFiles files) : IConversationStore
         return new(header, messages, warnings, damaged);
     }
 
-    private string ReadAll(string path) => File.ReadAllText(path, FriendsFiles.Utf8);
+    // FileShare.ReadWrite: a reader must not fail because an append is in flight. On Windows a plain File.ReadAllText
+    // (share = Read) collides with the writer's open handle and throws a sharing violation (a 500 from the routes).
+    // A reader that catches a half-written last line is fine: Parse already ignores an incomplete tail.
+    private string ReadAll(string path)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(fs, FriendsFiles.Utf8);
+        return reader.ReadToEnd();
+    }
 
     // ---- operations ----
 
