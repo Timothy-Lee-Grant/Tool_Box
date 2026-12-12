@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using ToolBox.Core.Health;
@@ -38,7 +39,7 @@ public static class FriendsAdminEndpoints
 
         // Probes now and records the result unless the toolset was stopped meanwhile (the probe's own lifecycle flag).
         // A down Ollama is a normal answer (200 with the label), not an error: the client asked what the state is.
-        group.MapPost("/recheck", async (OllamaProbe probe, CancellationToken ct) =>
+        group.MapPost("/recheck", async ([FromServices] OllamaProbe probe, CancellationToken ct) =>
             Results.Ok(new { llm = await probe.ProbeAsync(ct) }));
 
         MapCharacters(group);
@@ -58,13 +59,13 @@ public static class FriendsAdminEndpoints
 
     private static void MapCharacters(RouteGroupBuilder group)
     {
-        group.MapGet("/characters", async (ICharacterStore store, CancellationToken ct) =>
+        group.MapGet("/characters", async ([FromServices] ICharacterStore store, CancellationToken ct) =>
         {
             var listed = await store.ListAsync(ct);
             return Json(200, new { items = listed.Items, warnings = listed.Warnings });
         });
 
-        group.MapGet("/characters/{id}", async (string id, ICharacterStore store, CancellationToken ct) =>
+        group.MapGet("/characters/{id}", async (string id, [FromServices] ICharacterStore store, CancellationToken ct) =>
         {
             if (!FriendsIds.IsValid(id)) return UnknownCharacter();
             var loaded = await store.GetAsync(id, ct);
@@ -73,7 +74,7 @@ public static class FriendsAdminEndpoints
 
         // Provenance and trustedBy in the body are ignored: a new character is always Authored with no trust, an existing one
         // keeps what is stored (Character.ApplyEdit). Trust has its own route.
-        group.MapPut("/characters/{id}", async (string id, HttpRequest request, ICharacterStore store, CancellationToken ct) =>
+        group.MapPut("/characters/{id}", async (string id, HttpRequest request, [FromServices] ICharacterStore store, CancellationToken ct) =>
         {
             if (!FriendsIds.IsValid(id))
                 return FriendsProblems.Create(400, "invalid-character", "The character id is not valid.", "use 1 to 64 lowercase letters, digits and '-'");
@@ -94,10 +95,10 @@ public static class FriendsAdminEndpoints
             return Json(existed ? 200 : 201, new { character = saved });
         });
 
-        group.MapDelete("/characters/{id}", async (string id, ICharacterStore store, CancellationToken ct) =>
+        group.MapDelete("/characters/{id}", async (string id, [FromServices] ICharacterStore store, CancellationToken ct) =>
             FriendsIds.IsValid(id) && await store.DeleteAsync(id, ct) ? Results.NoContent() : UnknownCharacter());
 
-        group.MapPost("/characters/import", async (HttpRequest request, HttpResponse response, ICharacterStore store, CancellationToken ct) =>
+        group.MapPost("/characters/import", async (HttpRequest request, HttpResponse response, [FromServices] ICharacterStore store, CancellationToken ct) =>
         {
             var (node, problem) = await BodyLimit.ReadJsonAsync(request, BodyLimit.ImportBytes, ct);
             if (problem is not null) return problem;
@@ -110,7 +111,7 @@ public static class FriendsAdminEndpoints
         });
 
         // The only way to change trust (never a character save).
-        group.MapPut("/characters/{id}/trust", async (string id, HttpRequest request, ICharacterStore store, CancellationToken ct) =>
+        group.MapPut("/characters/{id}/trust", async (string id, HttpRequest request, [FromServices] ICharacterStore store, CancellationToken ct) =>
         {
             if (!FriendsIds.IsValid(id)) return UnknownCharacter();
             var (node, problem) = await BodyLimit.ReadJsonAsync(request, BodyLimit.JsonBytes, ct);
@@ -133,7 +134,7 @@ public static class FriendsAdminEndpoints
     {
         // Profiles from models.json, each flagged with whether Ollama has the model (null when Ollama can't be asked).
         // Ollama being down is a normal answer: 200, the profiles still editable, installed empty.
-        group.MapGet("/models", async (IModelProfileStore store, OllamaProbe probe, CancellationToken ct) =>
+        group.MapGet("/models", async ([FromServices] IModelProfileStore store, [FromServices] OllamaProbe probe, CancellationToken ct) =>
         {
             var listed = await store.ListAsync(ct);
             var (status, names) = await probe.ListModelsAsync(ct);
@@ -147,7 +148,7 @@ public static class FriendsAdminEndpoints
             return Json(200, new { profiles, installed = names, ollama = status, warnings = listed.Warnings });
         });
 
-        group.MapPut("/models/{id}", async (string id, HttpRequest request, IModelProfileStore store, CancellationToken ct) =>
+        group.MapPut("/models/{id}", async (string id, HttpRequest request, [FromServices] IModelProfileStore store, CancellationToken ct) =>
         {
             if (!FriendsIds.IsValid(id))
                 return FriendsProblems.Create(400, "invalid-model", "The model profile id is not valid.", "use 1 to 64 lowercase letters, digits and '-'");
@@ -161,7 +162,7 @@ public static class FriendsAdminEndpoints
         });
 
         // No "in use" check (decision on #189): a send to a missing profile answers model-profile-missing.
-        group.MapDelete("/models/{id}", async (string id, IModelProfileStore store, CancellationToken ct) =>
+        group.MapDelete("/models/{id}", async (string id, [FromServices] IModelProfileStore store, CancellationToken ct) =>
             FriendsIds.IsValid(id) && await store.DeleteAsync(id, ct)
                 ? Results.NoContent()
                 : FriendsProblems.Create(404, "unknown-model", "There is no model profile with that id."));
@@ -174,13 +175,13 @@ public static class FriendsAdminEndpoints
 
     private static void MapUser(RouteGroupBuilder group)
     {
-        group.MapGet("/user", async (IUserProfileStore store, CancellationToken ct) =>
+        group.MapGet("/user", async ([FromServices] IUserProfileStore store, CancellationToken ct) =>
         {
             var loaded = await store.GetAsync(ct);
             return Json(200, new { user = loaded.Value, warnings = loaded.Warnings });
         });
 
-        group.MapPut("/user", async (HttpRequest request, IUserProfileStore store, CancellationToken ct) =>
+        group.MapPut("/user", async (HttpRequest request, [FromServices] IUserProfileStore store, CancellationToken ct) =>
         {
             var (node, problem) = await BodyLimit.ReadJsonAsync(request, BodyLimit.JsonBytes, ct);
             if (problem is not null) return problem;
