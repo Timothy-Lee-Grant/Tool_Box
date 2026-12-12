@@ -29,6 +29,9 @@ public static class CharacterCardMapper
 
     // The only keys import keeps under extensions.toolbox (presentation only). An allow-list, not a block-list:
     // a capability field invented later is dropped by default.
+    // Every key under extensions.toolbox that Tool_Box itself writes from a Character field.
+    private static readonly string[] ToolboxOwned = ["provenance", "trustedBy", "defaultModelId", "avatar", "voice"];
+
     private static readonly string[] ImportAllowedToolbox = ["avatar", "voice"];
 
     /// <summary>Card to Character. <paramref name="id"/> comes from the file name (a card has no id). On failure: false and a plain error.</summary>
@@ -171,6 +174,8 @@ public static class CharacterCardMapper
 
         var ext = data["extensions"] as JsonObject ?? new JsonObject();
         var tb = ext[ToolboxKey] as JsonObject ?? new JsonObject();
+        // Unknown can never set a Tool_Box-owned field: drop them from the copy, then write the Character's own values below.
+        foreach (string owned in ToolboxOwned) tb.Remove(owned);
         // Authored is the default and is left out; Imported is always written, so the mark survives a save and an export.
         if (c.Provenance == Provenance.Imported) tb["provenance"] = "imported";
         if (c.TrustedBy is not null) tb["trustedBy"] = c.TrustedBy;

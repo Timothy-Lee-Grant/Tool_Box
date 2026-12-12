@@ -24,6 +24,8 @@ public interface IConversationStore
     Task<bool> DeleteMessageAsync(string id, string messageId, CancellationToken ct = default);
     /// <summary>Changes the header's model profile (a validated id). False when the conversation does not exist.</summary>
     Task<bool> SetModelAsync(string id, string modelId, CancellationToken ct = default);
+    /// <summary>Changes the header's title. False when the conversation does not exist.</summary>
+    Task<bool> SetTitleAsync(string id, string title, CancellationToken ct = default);
     /// <summary>Real deletion: the file is removed.</summary>
     Task<bool> DeleteAsync(string id, CancellationToken ct = default);
 }
@@ -244,6 +246,9 @@ public sealed class ConversationStore(FriendsFiles files) : IConversationStore
         FriendsFiles.RequireValidId(modelId, "model profile id");
         return RewriteAsync(id, _ => true, ct, header => header with { ModelId = modelId });
     }
+
+    public Task<bool> SetTitleAsync(string id, string title, CancellationToken ct = default) =>
+        RewriteAsync(id, _ => true, ct, header => header with { Title = title ?? "" });
 
     private async Task<bool> RewriteAsync(string id, Func<List<Message>, bool> change, CancellationToken ct,
         Func<Conversation, Conversation>? changeHeader = null)

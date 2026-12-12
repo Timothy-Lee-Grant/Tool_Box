@@ -36,6 +36,14 @@ public sealed class FriendsAdminSkeletonTests : IDisposable
         "DELETE /api/v1/friends/models/{id}",
         "GET /api/v1/friends/user",
         "PUT /api/v1/friends/user",
+        "GET /api/v1/friends/conversations",
+        "POST /api/v1/friends/conversations",
+        "GET /api/v1/friends/conversations/{id}",
+        "PATCH /api/v1/friends/conversations/{id}",
+        "DELETE /api/v1/friends/conversations/{id}",
+        "POST /api/v1/friends/conversations/{id}/messages",
+        "POST /api/v1/friends/conversations/{id}/retry",
+        "POST /api/v1/friends/conversations/{id}/cancel",
     ];
 
     public static TheoryData<string, string> Routes => new()
@@ -53,6 +61,14 @@ public sealed class FriendsAdminSkeletonTests : IDisposable
         { "DELETE", "/friends/models/fast" },
         { "GET", "/friends/user" },
         { "PUT", "/friends/user" },
+        { "GET", "/friends/conversations" },
+        { "POST", "/friends/conversations" },
+        { "GET", "/friends/conversations/abc" },
+        { "PATCH", "/friends/conversations/abc" },
+        { "DELETE", "/friends/conversations/abc" },
+        { "POST", "/friends/conversations/abc/messages" },
+        { "POST", "/friends/conversations/abc/retry" },
+        { "POST", "/friends/conversations/abc/cancel" },
     };
 
     [Fact]

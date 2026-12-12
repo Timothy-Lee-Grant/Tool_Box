@@ -45,6 +45,7 @@ public static class FriendsAdminEndpoints
         MapCharacters(group);
         MapModels(group);
         MapUser(group);
+        FriendsConversationEndpoints.Map(group);
         return group;
     }
 
@@ -72,7 +73,7 @@ public static class FriendsAdminEndpoints
             return loaded.Value is null ? UnknownCharacter() : Json(200, new { character = loaded.Value, warnings = loaded.Warnings });
         });
 
-        // Provenance and trustedBy in the body are ignored: a new character is always Authored with no trust, an existing one
+        // Provenance, trustedBy and unknown in the body are ignored: a new character is always Authored with no trust, an existing one
         // keeps what is stored (Character.ApplyEdit). Trust has its own route.
         group.MapPut("/characters/{id}", async (string id, HttpRequest request, [FromServices] ICharacterStore store, CancellationToken ct) =>
         {
@@ -90,7 +91,10 @@ public static class FriendsAdminEndpoints
                 Scenario = incoming.Scenario ?? "", Greeting = incoming.Greeting ?? "",
                 ExampleDialogue = incoming.ExampleDialogue ?? [], Tags = incoming.Tags ?? [],
             };
-            bool existed = (await store.GetAsync(id, ct)).Value is not null;
+            var stored = (await store.GetAsync(id, ct)).Value;
+            bool existed = stored is not null;
+            // Unknown is for round-tripping cards via import/export, never for API edits: ignore the body's, keep the stored one.
+            incoming = incoming with { Unknown = stored?.Unknown };
             var saved = await store.SaveAsync(incoming, ct);
             return Json(existed ? 200 : 201, new { character = saved });
         });

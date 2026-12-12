@@ -252,4 +252,16 @@ public sealed class StoreTests
         await store.SaveAsync(new("Tim", "likes maps"));
         Assert.Equal(new UserProfile("Tim", "likes maps"), (await new UserProfileStore(t.Files()).GetAsync()).Value);
     }
+
+    [Fact]
+    public async Task A_trustedBy_smuggled_in_Unknown_is_not_honoured_after_a_save_and_a_fresh_read()
+    {
+        using var t = new TempStorage();
+        var unknown = JsonNode.Parse("""{ "data": { "extensions": { "toolbox": { "trustedBy": "me" } } } }""")!.AsObject();
+        await new CharacterStore(t.Files()).SaveAsync(Mine("sly") with { Unknown = unknown });
+
+        var fresh = (await new CharacterStore(t.Files()).GetAsync("sly")).Value!;
+        Assert.Null(fresh.TrustedBy);
+        Assert.DoesNotContain("trustedBy", File.ReadAllText(Path.Combine(t.Friends, "characters", "sly.json")));
+    }
 }

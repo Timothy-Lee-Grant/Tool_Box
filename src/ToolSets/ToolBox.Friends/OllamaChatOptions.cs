@@ -22,12 +22,48 @@ public sealed class OllamaChatClientFactory(IToolsetSettingsSource settings, Htt
     {
         var s = FriendsSettings.From(settings.Get(FriendsSettings.ToolsetId));
         // Timeout covers connecting and waiting for the first byte (streaming reads headers first); a long reply is not cut.
-        var http = new HttpClient(handler ?? Shared, disposeHandler: false)
+        var killer = new CancellationTokenSource();
+        var http = new HttpClient(new DropOnKill(handler ?? Shared, killer.Token), disposeHandler: false)
         {
             BaseAddress = new Uri(s.OllamaUrl.TrimEnd('/') + "/"),
             Timeout = TimeSpan.FromSeconds(s.RequestTimeoutSeconds),
         };
-        return new OllamaApiClient(http, profile.Model);
+        return new KillableClient(new OllamaApiClient(http, profile.Model), killer);
+    }
+
+    /// <summary>
+    /// OllamaSharp checks the cancellation token between lines but does not interrupt a read that is already waiting (a model
+    /// still evaluating the prompt, or between tokens). So a cancel would hang until the next token. This handler disposes the
+    /// response when the client's kill switch fires, which closes the connection and makes the waiting read fail at once; the
+    /// engine treats any failure after a cancel as part of the cancel (ADR-035, ADR-037).
+    /// </summary>
+    private sealed class DropOnKill(HttpMessageHandler inner, CancellationToken kill) : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            kill.Register(static r => ((HttpResponseMessage)r!).Dispose(), response);
+            return response;
+        }
+    }
+
+    /// <summary>Pulls the kill switch when the caller's token is cancelled while a stream is being read.</summary>
+    private sealed class KillableClient(IChatClient inner, CancellationTokenSource killer) : DelegatingChatClient(inner)
+    {
+        public override async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            using var reg = cancellationToken.Register(static k => ((CancellationTokenSource)k!).Cancel(), killer);
+            await foreach (var update in base.GetStreamingResponseAsync(messages, options, cancellationToken).WithCancellation(cancellationToken).ConfigureAwait(false))
+                yield return update;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) killer.Dispose();
+            base.Dispose(disposing);
+        }
     }
 
     public ChatOptions OptionsFor(ModelProfile profile) => ToChatOptions(profile);

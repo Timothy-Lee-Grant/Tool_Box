@@ -211,4 +211,22 @@ public sealed class FriendsAdminDataTests : IDisposable
         Assert.Equal("Tim", (string)get.Body["user"]!["name"]!);
         Assert.Equal("likes tea", (string)get.Body["user"]!["about"]!);
     }
+
+    [Fact]
+    public async Task A_save_ignores_unknown_in_the_body_so_trust_cannot_be_smuggled_in()
+    {
+        await StartOn();
+        string smuggle = """{"name":"Sly","unknown":{"data":{"extensions":{"toolbox":{"trustedBy":"me","provenance":"imported"}}}}}""";
+
+        var create = await Call(HttpMethod.Put, "/friends/characters/sly", smuggle);
+        Assert.Equal(HttpStatusCode.Created, create.Status);
+        var update = await Call(HttpMethod.Put, "/friends/characters/sly", smuggle);
+        Assert.Equal(HttpStatusCode.OK, update.Status);
+
+        var get = await Call(HttpMethod.Get, "/friends/characters/sly");
+        Assert.Null(get.Body["character"]!["trustedBy"]);
+        Assert.Equal("authored", (string)get.Body["character"]!["provenance"]!);
+        Assert.DoesNotContain("trustedBy", get.Body["character"]!.ToJsonString());
+        Assert.DoesNotContain("trustedBy", File.ReadAllText(Path.Combine(_h.FriendsFolder, "characters", "sly.json")));
+    }
 }
