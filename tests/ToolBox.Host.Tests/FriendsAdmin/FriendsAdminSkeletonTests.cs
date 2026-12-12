@@ -25,12 +25,34 @@ public sealed class FriendsAdminSkeletonTests : IDisposable
     [
         "GET /api/v1/friends/status",
         "POST /api/v1/friends/recheck",
+        "GET /api/v1/friends/characters",
+        "GET /api/v1/friends/characters/{id}",
+        "PUT /api/v1/friends/characters/{id}",
+        "DELETE /api/v1/friends/characters/{id}",
+        "POST /api/v1/friends/characters/import",
+        "PUT /api/v1/friends/characters/{id}/trust",
+        "GET /api/v1/friends/models",
+        "PUT /api/v1/friends/models/{id}",
+        "DELETE /api/v1/friends/models/{id}",
+        "GET /api/v1/friends/user",
+        "PUT /api/v1/friends/user",
     ];
 
     public static TheoryData<string, string> Routes => new()
     {
         { "GET", "/friends/status" },
         { "POST", "/friends/recheck" },
+        { "GET", "/friends/characters" },
+        { "GET", "/friends/characters/ada" },
+        { "PUT", "/friends/characters/ada" },
+        { "DELETE", "/friends/characters/ada" },
+        { "POST", "/friends/characters/import" },
+        { "PUT", "/friends/characters/ada/trust" },
+        { "GET", "/friends/models" },
+        { "PUT", "/friends/models/fast" },
+        { "DELETE", "/friends/models/fast" },
+        { "GET", "/friends/user" },
+        { "PUT", "/friends/user" },
     };
 
     [Fact]
