@@ -302,3 +302,132 @@ Append-only. Each record: context → decision → consequences. Reversing a dec
 - **Tray (same PR):** closing the window hides it only when a tray icon exists (`CloseReason == WindowClosing`); app shutdown, OS shutdown and Cmd-Q still exit. With no tray the window closes and the app exits as before. Tray Quit quits the GUI and leaves the host running; tray Stop host shows the window, asks the same confirmation, then calls `StopHostAsync` and keeps the GUI alive.
 
 **Consequences:** `src/ToolBox.Desktop/Tray/` and its tests are in CODEOWNERS (naming rule: code that opens a connection). Linux is not a GUI target for now. A tray that reports success but is invisible (an unusual desktop) would leave a hidden app; only an exception from tray creation triggers the fallback.
+
+## ADR-031 — Paint renders with SkiaSharp (`SkiaSharp.NativeAssets.Linux.NoDependencies`); ImageSharp ruled out (2026-12-06)
+
+**Context:** P-A (#163, epic #162) chooses the image library for the Paint toolset before P-C builds on it. The choice has to hold for v2 textured brushes and v3 wet mixing (brainstorm 005 §4), not just v1 round strokes. A throwaway spike (draft PRs #171 and #172, both closed unmerged, never in `next`) ran six probes: **a** 50 % alpha round strokes, **b** multiply/overlay/screen, **c** a code-generated brush tip stamped along a curve with seeded jitter, **d** a soft-edged stroke, **e** a custom per-pixel blend, **f** raw pixel read/write, plus a 1000-stroke benchmark at 1000×1000 (warm-up, median of 5). CI run 47578521720; CI artifacts expire after 14 days, so the evidence is copied below.
+
+**Decision:** Use **SkiaSharp** (4.159 in the spike) with **`SkiaSharp.NativeAssets.Linux.NoDependencies`** on Linux. Rule out **ImageSharp**.
+
+**Why ImageSharp is ruled out**
+- **Build-time licence key.** `SixLabors.ImageSharp.Drawing` 3.x fails every Release build with `No Six Labors license found` unless a key or `sixlabors.lic` is provided. CI builds Release with `-warnaserror`, and we will not manage a key. We did not bypass the check.
+- **Conditional licence.** The Six Labors Split License depends on revenue and on how the consuming code is licensed. Recorded as a point against it, not analysed further.
+- **Capability (local run, not CI).** ImageSharp could only be built in Debug on one Linux machine, so its numbers are not repeatable measurements and none of its renders are in an artifact. In that run probes a–f all ran and the 1000-stroke benchmark took about 38 ms (Skia about 92 ms on the same machine). `LineCap.Round` was ignored on 2-point lines (flat ends); 3-point strokes got round caps. It has no shader language, so probe e was a managed per-pixel loop, which is weaker evidence for v3 mixing than a shader.
+
+**Evidence for SkiaSharp (CI, Release, SkiaSharp only)**
+
+| | Linux CI | macOS CI (arm64) | Windows CI | Docker |
+|---|---|---|---|---|
+| OS | Ubuntu 26.04, uid 1001 | macOS 26.7 | Windows 10.0.26100 | Ubuntu 24.04.5 (`aspnet:10.0`), uid 1654, no apt packages |
+| Loads, probes a–f | all ok | all ok | all ok | all ok |
+| 1000 strokes, 1000×1000 (median) | 308 ms | 85 ms | 146 ms | 89 ms |
+
+- Every OS is far under the 1 s bar. Probe e is a real SkSL `SKRuntimeEffect`, so a per-pixel blend for v3 is possible.
+- **Native size:** `libSkiaSharp` is about 12.5 MB (linux-x64), 13.3 MB (win-x64), 16.1 MB (osx); `SkiaSharp.dll` is 0.6 MB.
+- **PNG bytes:** Linux and Docker are byte-identical on every probe. Windows matches Linux except probe c (suspected floating-point differences in the jittered path; not confirmed). macOS differs on all rendering probes. Small anti-aliasing differences are accepted; tests must not compare hashes across OSes.
+- **Docker, non-root:** the runtime image is Ubuntu (glibc). `.NoDependencies` loads as `$APP_UID` with no apt packages, so **the real Dockerfile needs no change**. Native loading needs only readable `.so` files under `/app`, not root.
+- The Docker proof ran in two jobs (`build-and-test`, which produced the PNGs, and as an E2E-category test).
+
+![Probes a to e rendered by SkiaSharp on Linux CI: crossing 50 % strokes, blend modes, texture stamp, soft stroke, SkSL blend](images/paint-render-spike-skia.png)
+
+*Left to right: a strokes, b blend modes, c texture stamp, d soft stroke, e SkSL runtime effect (Skia, Linux CI).*
+
+**Native packages in a toolset (for S5, #161).** A native dependency is chosen at three levels: the NuGet package carries one native binary per RID, the `.NoDependencies` variant drops the system libraries (fontconfig) that a toolset without text does not need, and the Docker base image ultimately decides what can load (glibc vs musl, which apt packages exist). So a toolset that adds native code must be proven in the real image as the real user, not only on a developer machine. S5 should ask the same three questions of its own native package. See #161.
+
+**Consequences**
+- **Nothing ships in the Host from this issue.** P-C (#165) adds the SkiaSharp reference and the toolset skeleton. P-E uses it for rendering.
+- **Work for P-C (#165):**
+  1. Publish the Host per RID (`linux-x64` and `linux-arm64` for the multi-arch image) so the image does not carry every platform's native `libSkiaSharp` (the package ships all RIDs, about 150 MB that would never load).
+  2. `linux-arm64` native loading is **untested** (the spike ran x64 only, and the release workflow builds an arm64 image). P-C or P-G must prove it before relying on it.
+- Tests must not compare rendered bytes across OSes; compare within one OS, or by tolerance.
+- Adding SkiaSharp package versions touches `*.csproj`, which is a CODEOWNERS path, so P-C is high tier.
+
+## ADR-032 — Host-side settings validation: an optional delegate on the catalog entry (2026-12-07)
+
+*Amends ADR-017 ("per-toolset setting validation is deferred") and ADR-020 (adds two error codes).*
+
+**Context:** Settings are an opaque `Dictionary<string, JsonElement>` (ADR-017, ADR-003), and the admin PUT only checked "is an object". Paint (#165) is the first toolset with real limits that a typo must not be able to remove. Options compared on the issue: (A) a delegate on `ToolsetCatalogEntry`, (B) a validator service in DI, (C) JSON Schema, (D) validate only at `StartAsync`.
+**Decision:** (A).
+- `ToolsetCatalogEntry` gets an optional last member `ValidateSettings: Func<IReadOnlyDictionary<string, JsonElement>, IReadOnlyList<SettingsError>>?` and Core gets `SettingsError(Key, Message)`. Null means "accept anything", so Basics, Voxel and Embedded are unchanged. It is plain data in and out with no DI, so it runs for a toolset that is switched off. Rejected: B (the admin path would resolve services for a toolset that may be off), C (a new schema package, more than one toolset needs), D (fails late and marks the toolset `Failed`).
+- **PUT rejects.** Order: unknown id 404, body shape 400 `invalid-body`, settings 400 `invalid-settings`, then write. The 400 carries `errors: [{key, message}]` for programs and a readable `detail` (`key: message; ...`, at most 5 entries, each message capped, then "…and N more") because the GUI editor shows title + detail only. Unknown keys are errors. The PUT still replaces the whole object, and a missing key means "default", so a validator checks only what is present.
+- **Load falls back per key.** When the file holds invalid or unknown keys, only those keys are dropped, with one warning that names the keys (never the values), and the valid keys are kept. If the validator still objects after the drop (a cross-key rule), that toolset's whole settings are treated as defaults. The file is never rewritten, and each distinct warning is logged once, not on every reconcile.
+- **A throwing validator never crashes the host.** On load, the toolset's stored settings are treated as invalid (defaults) with one warning naming the exception type only. On PUT it is 500 `settings-validator-failed` (type only, nothing written).
+- **Code ceilings (for toolsets).** A setting may lower a limit or raise it up to a ceiling compiled into the toolset, so a settings typo cannot remove a guard against unbounded growth. Paint's step applies this.
+**Consequences:** `ToolsetCatalogEntry` is a positional record, so the new optional parameter is source-compatible but not binary-compatible (no other consumers in this repo). Validators run on every roster refresh, so they must be cheap and pure. No toolset has a validator yet; Paint adds the first in the next step, together with a way for a running toolset to read its settings per call.
+
+## ADR-033 — Paint skeleton: live per-call settings via `IToolsetSettingsSource`, code ceilings, a placeholder holder, per-RID Docker publish (2026-12-07)
+
+*Builds on ADR-031 (SkiaSharp) and ADR-032 (validation). Part of #165, epic #162.*
+
+**Context:** ADR-032 let a toolset validate its stored settings, but no running toolset could *read* them: `DesiredRosterSource` is Host-internal and toolsets cannot reference the Host. Paint is the first toolset with limits that must apply to the next call, and ADR-031 left two Docker consequences for this step.
+
+**Decision**
+- **Live settings.** Core gets `IToolsetSettingsSource { Get(toolsetId) }`; the Host implements it over `DesiredRosterSource.Current`, which the reconciler refreshes on every reconcile (about a second after a PUT or file edit). A toolset reads it **per call** and never caches. Rejected: reading the file in the toolset (duplicates the loader, ignores env layering), `IOptionsMonitor` (heavier, the roster already watches), restarting the toolset on change (costs a restart and would invite trimming the painting).
+- **Limits are code-ceilinged and never trim.** `PaintSettings` has default, minimum and a ceiling per key (`canvasWidth/Height` 64–4096, `maxStrokes` 1–100000, `maxPointsPerStroke` 2–20000, `maxImagePixels` 4096–16777216). The validator rejects out-of-range values on PUT. `PaintSettings.From` never throws: a missing or non-integer value is the default, an out-of-range number is clamped. A lowered limit only refuses new strokes (`PaintLimits.CanAddStroke`); the stored painting is never touched. `viewerPort` is left to P-F because collision checks need Host-level knowledge (`PortTable`).
+- **Placeholder holder.** `PaintCanvasHolder` is a singleton with a revision counter, standing in for the painting. It pins "the painting survives off/on" (Paint has no lifecycle, so off/on only flips the gate, like Voxel's world, ADR-018). P-D replaces it with the stroke list; disk persistence comes with P-D and S3.
+- **Opt-in.** Paint is in the catalog but not in `DefaultEnabled`.
+- **Docker.** The image publishes the Host for one runtime identifier, mapped from `TARGETARCH` (`amd64` to `linux-x64`, `arm64` to `linux-arm64`), `--no-self-contained`. Measured locally on linux-x64: `/app` is 16 MB with exactly one `libSkiaSharp.so`, instead of every platform's binary.
+- **linux-arm64 loading is not proven here.** No arm64 job exists and workflows are owner-only. Accepted because Paint is opt-in and Skia loads lazily; the Skia smoke test running inside the arm64 image is a release blocker for the next `next` to `main` release, tracked in #169 (P-G).
+
+**Consequences:** A new native dependency is in the Host build for everyone, but only Paint loads it. The per-RID restore means a plain `docker build` on an unsupported architecture fails loudly. A toolset must treat settings as possibly changing between two calls. `IToolsetSettingsSource` is available to Voxel and Embedded later without another Core change.
+
+## ADR-034 — Toolset storage follows the desired-state path: `IToolsetStorage` (2026-12-08)
+
+*Part of #166 (Paint P-D), epic #162. Builds on ADR-003 (Core knows no toolset) and ADR-017 (desired-state file).*
+
+**Context:** Paint must persist its painting across host restarts, and Voxel (S3) and RAG (S5) will need the same. Hard-coding `DesiredStateStore.DefaultPath()` would put test and manual-check data in the real user folder, because tests and manual checks override `Desired:Path` (`TOOLBOX_Desired__Path`).
+**Decision:** Core gets `IToolsetStorage { DirectoryFor(toolsetId) }`. The Host implements it (`HostToolsetStorage`) from the *resolved* desired-state path and returns `<directory of that file>/<toolsetId>/`.
+- The id must be lowercase letters, digits and `-` (not starting with `-`), so it cannot escape the root; anything else throws `ArgumentException`.
+- The directory is never created by the interface. The caller creates it lazily on first save, so a toolset that never saves leaves nothing behind.
+- One source of truth: it is built from `DesiredStateStore.Path`, the same value the roster and the admin writer use.
+- Rejected: a per-toolset path setting (every toolset would re-solve the same problem and a typo could write anywhere), and hard-coding the default path (breaks test isolation).
+**Consequences:** Overriding `Desired:Path` moves all toolset data with it. In Docker there is no volume, so toolset data is lost with the container (a volume is a later decision). Changing the interface or the layout is a High-tier change (Host composition, ADR log).
+
+## ADR-035 — AI Friends is a toolset with admin-plane routes and no MCP tools; `IChatClient` is the model seam; the admin port widens (2026-12-09)
+
+*Part of #185 (F-A), epic #184. Amends the description of the admin port in ADR-019. Builds on ADR-003 (Core knows no toolset), ADR-005 (one `Add<Name>Toolset()` call) and ADR-021 (guards).*
+
+**Context:** AI Friends (brainstorm 006) lets a person chat with characters backed by a local model. The chat is a private, user-facing, streaming API, not an agent tool: an agent that could talk to a Friend through MCP would be a second, uncontrolled route into the model. Before any Friends code exists, #185 spiked the risky parts with tests.
+**Decision**
+- **A toolset with admin-plane routes and no MCP tools.** Friends is one toolset class library, registered like the others. Its user-facing endpoints live under `/api/v1/friends` on the admin plane; it exposes no MCP tools.
+- **The Host maps toolset-owned admin endpoints explicitly.** `ToolBox.Core` stays ASP.NET-free (ADR-003), so a toolset cannot map routes itself. The Host calls one explicit mapping method per toolset that has routes, inside the existing admin group, so everything stays behind the plane and guard middlewares. Rejected: a Core abstraction over ASP.NET endpoints (Core would learn ASP.NET), and discovering routes by reflection (hidden, harder to review).
+- **`IChatClient` is the model seam.** Friends code depends on `Microsoft.Extensions.AI`'s `IChatClient`, never on a vendor type. The implementation is OllamaSharp's `OllamaApiClient`. If OllamaSharp ever becomes a problem, the **fallback is a minimal client of about 100 lines over Ollama's `/api/chat`** behind the same interface. It is named here and **not built**. Packages are pinned to one line: `OllamaSharp 5.5.2`, `Microsoft.Extensions.AI 10.11.1` and `Microsoft.Extensions.AI.Abstractions 10.11.1`. OllamaSharp requires `>= 10.8.0` of both, so 10.11.1 resolves with no mixed lines; a move to 11.x is a later, deliberate repo-wide upgrade. `Microsoft.Extensions.AI.Ollama` is deprecated in favour of OllamaSharp and is not used.
+- **The admin port widens.** ADR-019 described the admin port as the control plane (GUI and curl) with no route for agents. Its purpose is now **the control plane plus private user-facing APIs, loopback only and token-guarded**. Nothing about the listener changes: same loopback bind, same Host/Origin checks, same bearer token, same JSON-only writes, same exclusion from MCP. The rule that agents have no route to it stands, and is the reason chat lives here and not in MCP.
+- **`ModelProfile.Think` is `bool?` and is sent only when set.** Null means the field is omitted from the request. A non-thinking model (llama3.2, gemma3) is then never sent `think`, which on some Ollama versions answers 400. The wire behaviour is pinned by a test. What the real Ollama does with `think:false` on such a model is measured in `docs/measurements/ai-friends-models.md`, not here.
+- **Spike results** (all deterministic tests in `tests/ToolBox.Host.Tests/ChatSpike/`, no wall-clock thresholds):
+  - A fake `IChatClient` streams a reply as several updates; cancelling after update 2 stops enumeration, fires the model call's `CancellationToken` and disposes the enumerator.
+  - The real `OllamaApiClient`, used through `IChatClient` against a stub of Ollama's NDJSON `/api/chat`, yields several updates. `num_ctx` and `keep_alive` reach the wire through `ChatOptions.RawRepresentationFactory` returning an OllamaSharp `ChatRequest` (`Options.NumCtx`, `KeepAlive`). `think` is absent when unset and `false` when set. Cancelling the consumer drops the connection: the stub sees its request aborted. OllamaSharp ends the stream quietly or throws `OperationCanceledException` on cancel; callers must handle both.
+  - An SSE response from a route in the admin group passes through `PlaneSeparationMiddleware` and `AdminGuardMiddleware` unchanged and arrives event by event: the route holds event 2 until the test has received event 1. A client disconnect reaches `RequestAborted` on the server. A POST without a token or with a wrong one is 401; a body without a JSON content type is 415. **No change to the guards was needed.**
+**Consequences:** The guards stay the only door to chat, so Friends inherits their tests. Host composition gains one explicit mapping call per toolset with routes (a High-tier file, so each addition is reviewed). The test app mirrors the middleware order of `ToolBoxHttpApp.cs` by copy because there is no shared extension method; extracting one is a follow-up. The default model, `num_ctx`, `keep_alive` and the `think` probe results live in `docs/measurements/ai-friends-models.md`, and F-B takes its default from there.
+
+
+## ADR-036 — AI Friends chat engine: an `Interrupted` flag, keep-the-message-and-regenerate, and a budgeted prompt with a learned correction (2026-12-10)
+
+*Part of #188 (F-D), epic #184. Builds on ADR-035 (`IChatClient` is the model seam).*
+
+**Context:** The engine must save a reply the user cut off, survive a model error without losing what the user typed, and stop Ollama from silently trimming the prompt (it drops the oldest tokens when the prompt exceeds `num_ctx`, which showed up as replies cut to a few words and style rules fading).
+**Decision**
+- **`Message.Interrupted` (bool, omitted from the file when false).** True only when the user cancelled. A reply the model itself cut short (`length`) is not interrupted; it is reported on the `done` event as `finishReason` (`stop`, `length`, `other`, our own closed set mapped from Microsoft.Extensions.AI's `ChatFinishReason`, so no vendor string reaches the engine or the GUI). Interrupted replies stay in the history the prompt is built from. Cancelling before any token saves no reply.
+- **A model error keeps the user's message and saves no reply, even after partial tokens.** `RegenerateAsync` answers a trailing unanswered user message without appending another, so a retry never duplicates it. A prompt that can't fit is detected before anything is saved.
+- **Budget and trim order.** Budget = `NumCtx` − reply reserve (`min(1024, NumCtx/4)`, never scaled) − fixed parts. The estimate of the prompt (`ITokenCounter`, chars/4) is multiplied by a correction factor. Order: never trim the newest message; drop the oldest history turns (the greeting is an ordinary turn); then the examples; otherwise fail with a clear error. The system prompt is never cut.
+- **Correction factor.** After a reply, Ollama's `prompt_eval_count` is compared with our estimate. Only a count ABOVE the estimate raises the factor (real ÷ raw estimate, capped at 3, kept per model profile id in memory); a lower or missing count is no evidence, because Ollama reuses a cached prompt prefix and may count only new tokens. A warning is logged when the count exceeds the estimate by more than 10% or comes within the reply reserve of `NumCtx`.
+- **One generation per conversation**: a non-blocking lock taken before the stream starts, so a busy conversation fails at the call (`ConversationBusyException`, 409 in F-E), not on the first read. The caller must enumerate or dispose the stream.
+- **One adapter file** (`OllamaChatOptions.cs`) names the vendor library; the architecture test's allowlist is exactly that file.
+**Consequences:** The `Message` shape gained one optional field (old files load unchanged). F-E only adds routes. Seeding stays create-new only, so an existing `friends/` folder keeps its old sample characters and does not get the new post-history style rules.
+
+
+## ADR-037 — AI Friends admin routes: toolset-owned, a group gate filter, engine-owned cancel, one SSE contract (2026-12-11)
+
+*Part of #189 (F-E), epic #184. Builds on ADR-019 (admin plane), ADR-020 (problem+json), ADR-021 (guards), ADR-035 (Friends routes live in the admin plane) and ADR-036 (chat engine).*
+
+**Context:** F-E opens the chat's front door: token-guarded routes for characters, models, the user profile and conversations, with replies streamed as server-sent events. Several choices outlive the code.
+**Decision**
+- **The routes live in the toolset; the Host makes one call.** `FriendsAdminEndpoints.Map(group)` is called once from `AdminApi.MapAdminApi()` with the admin group, so every route is behind the plane-separation and guard middlewares (ADR-035). `ToolBox.Friends` takes `FrameworkReference Microsoft.AspNetCore.App`; `ToolBox.Core` stays ASP.NET-free (ADR-003).
+- **A group-level filter is the toolset gate.** It answers `409 toolset-off` unless `ToolsetStatusBoard` says the toolset is `On`, before any handler runs. A route cannot forget the check, and a stopped toolset never reaches a store, so nothing is created on disk. Services are registered while the toolset is off (ADR-018), so handlers can take them as parameters.
+- **`FriendsProblems`** in the toolset produces the same problem+json shape and `code` extension as the Host's internal `AdminProblems`; a Host test pins the two against each other. Rejected: making `AdminProblems` public (touches an `Admin*` file for no gain).
+- **`llm-unavailable` is not an HTTP error.** A recheck that finds Ollama down did its job: `200` with the label (`unavailable: …`). Failing a send early on the last probe result would use a stale status; the engine's `model-error` after a real attempt is the honest signal. Stable codes are `toolset-off`, `busy`, `unknown-character`, `model-not-pulled` and the engine's own codes, passed through unchanged.
+- **Cancel belongs to the engine** (`ChatEngine.Cancel`, merged in Step 1): one owner holds both the conversation lock and the cancel source, so the HTTP layer cannot leak either. `POST …/cancel` just calls it and is idempotent.
+- **Chat is `POST` with a JSON body answered as SSE.** Anything knowable before the first byte (`404`, `409 busy`, `400`) is a normal HTTP problem; only failures after the model call begins travel as events. The handler enumerates the engine's stream inside `try/finally`, so the lock is always released, including on an immediate disconnect. Event contract: `state` (`thinking`, `speaking`, `idle`), `token`, `done`, `error`. After `error`, tokens already shown were **not saved** (`partial: true`); the client discards or marks them. A cancel with no tokens ends `state thinking, state idle` with no `done` and no `error`; end of stream is the real terminator. A `: keep-alive` comment goes out every 15 s while a reply runs.
+- **Request limits at the route:** 1 MiB for import, 64 KiB for a message, `413 payload-too-large` (Step 2 adds the helper; later steps use it).
+- **CODEOWNERS covers toolset admin code by path** (`/src/ToolSets/ToolBox.Friends/Admin/`, its tests in `/tests/ToolBox.Host.Tests/FriendsAdmin/`, which includes the hard-coded expected-route-list test). CODEOWNERS protects by path, so admin-plane code placed outside `src/ToolBox.Host/Admin*` needs its own pattern.
+**Consequences:** Adding a Friends admin route changes a CODEOWNERS-protected test (the expected route list), so it is always reviewed. The Friends project now depends on the ASP.NET shared framework. Clients (terminal, GUI) must follow the SSE contract above, in particular the partial-text rule after `error`.

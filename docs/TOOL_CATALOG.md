@@ -45,6 +45,43 @@ A live-buildable voxel world (plan 003). Tools describe *form*, not coordinates 
 - **The agent cannot see the build.** A companion `BackgroundService` broadcasts world changes over a WebSocket (one fixed port, 8090 by default, loopback-only unless `Ports:Viewer:Address` is `0.0.0.0` — ADR-012, ADR-016; if the port is taken the viewer is reported as unavailable in `/health` `components` and the tools keep working) to a browser viewer (`viewer/index.html`) — but that channel is one-directional, server → browser, for human eyes only. The only feedback a tool call itself returns is the text above; there is no image or vision loop back to the model. Reachable at `ws://localhost:8090/voxel/` (or `127.0.0.1`) when run directly on a host, or at `ws://<published-host>:8090/voxel/` once a container sets the viewer address to `0.0.0.0` and publishes that port (a separate, deliberate exposure decision from the MCP endpoint's — ADR-012, ADR-016). Ports and the `/health` shape: `docs/ARCHITECTURE.md` §4.
 - The viewer works identically regardless of which MCP transport the Host is running (stdio or HTTP) — it is not part of the MCP wire at all, just infrastructure the toolset brings with it (ADR-010).
 
+## Toolset: Paint
+
+A canvas an agent paints on with strokes (epic #162). The stroke list is the source of truth; pixels are rendered from it (P-E). Off by default (opt in with `TOOLBOX_TOOLSETS=basics,paint` or the GUI switch). Coordinates are logical units: x 0 to 1000, y 0 to the canvas height (1000 x canvasHeight/canvasWidth, see `canvas_info`). Every write call adds exactly one stroke against `maxStrokes`. Bad input returns a one-line `refused: ...` text (up to 5 coordinate errors at once), never an exception. A lowered limit refuses new strokes and never trims; `undo` and `new_canvas` still work. Colours are hex only (`#RRGGBB` or `#RRGGBBAA`). In-memory for now (disk persistence is a later step of #166).
+
+| Tool | Class | Parameters | Returns |
+|---|---|---|---|
+| `canvas_info` | read | none | Text: size, background, stroke count, limits |
+| `new_canvas` | write | `background` (hex, default `#FFFFFF`) | Text; clears every stroke |
+| `stroke` | write | `points` (2+ `{x,y}`), `color`, `width` (0.5-200, default 4), `opacity` (0-1) | Text: `"stroke N added (path, P points). N+1/MAX strokes."` |
+| `fill_rect` | write | `x1,y1,x2,y2` (opposite corners), `color`, `opacity` | Text |
+| `fill_ellipse` | write | `x1,y1,x2,y2` (bounding-box corners), `color`, `opacity` | Text |
+| `gradient` | write | `x1,y1,x2,y2` (axis), `color`, `color2`, `shape` (`linear`\|`radial`), `opacity`, optional `rectX1,rectY1,rectX2,rectY2` (all or none; default whole canvas) | Text |
+| `undo` | write | `count` (default 1, clamped) | Text: `"removed N, M left."` |
+
+Settings (admin `PUT /api/v1/toolsets/paint/settings`, whole-object replace, a missing key means the default; unknown keys, non-integers and out-of-range values are rejected with 400 `invalid-settings`; read per call, so a change applies to the next call and never trims an existing painting):
+
+| Key | Default | Minimum | Ceiling (compiled in) |
+|---|---|---|---|
+| `canvasWidth` | 1024 | 64 | 4096 |
+| `canvasHeight` | 1024 | 64 | 4096 |
+| `maxStrokes` | 10000 | 1 | 100000 |
+| `maxPointsPerStroke` | 2000 | 2 | 20000 |
+| `maxImagePixels` | 1048576 | 4096 | 16777216 |
+
+## Toolset: AI Friends
+
+Chat with local AI characters running on your own Ollama (epic #184). **It has no MCP tools**: the chat is in the admin plane (ADR-035), so nothing is added to `tools/list`. Off by default. The chat engine exists in code (#188) but has no routes until F-E. It reports whether Ollama is reachable as `friends.llm` in `/health` and `/status` `components`: `ok`, `unavailable: cannot connect`, `unavailable: timed out after 2 s` or `unavailable: HTTP <code>`. With AI Friends on and Ollama not running, the host reports degraded; that's expected.
+
+Settings (admin `PUT /api/v1/toolsets/friends/settings`, whole-object replace, a missing key means the default; unknown keys and bad values are rejected with 400 `invalid-settings`; read per call):
+
+| Key | Default | Rule |
+|---|---|---|
+| `ollamaUrl` | `http://localhost:11434` | Absolute http(s) URL, no user-info. A non-loopback host is rejected unless `allowRemoteOllama` is true; `localhost`, `127.0.0.0/8`, `::1` and `host.docker.internal` are always allowed. |
+| `allowRemoteOllama` | `false` | true or false |
+| `defaultModelId` | `llama-3b` | 1 to 64 characters: lowercase letters, digits, `-` |
+| `requestTimeoutSeconds` | 120 | whole number 5 to 600 (compiled-in ceiling) |
+
 ## Enabling toolsets
 
 The Host registers every toolset but starts only the *enabled* ones; a disabled toolset's tools are hidden from `tools/list`, a call to one returns `toolset 'x' is off`, and its background services (e.g. the Voxel viewer on 8090) never run (ADR-018).

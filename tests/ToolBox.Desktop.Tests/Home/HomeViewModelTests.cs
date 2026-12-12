@@ -34,6 +34,58 @@ public class HomeViewModelTests
         Assert.Equal("Alpha description", _vm.Rows[0].Description);
     }
 
+    private static AdminToolsetDto Raw(string? id, string name) =>
+        new(id!, name, "", false, false, "off", null, null, null);
+
+    [Fact]
+    public async Task Toolsets_without_ids_do_not_crash_and_show_the_mismatch_banner()
+    {
+        Client.Status = new AdminOk<StatusDto>(new StatusDto("ok", "0.9-old", "00:00:01", null, null,
+            new() { ["a"] = Raw(null, "Alpha"), ["b"] = Raw(null, "Beta") }));
+
+        await _vm.PollAsync();
+
+        Assert.Empty(_vm.Rows);
+        Assert.Equal(BannerKind.Unreachable, _vm.Banner);
+        Assert.Contains("format", _vm.BannerText);
+        Assert.Contains("0.9-old", _vm.BannerDetail);
+    }
+
+    [Fact]
+    public async Task Duplicate_ids_do_not_crash_and_keep_one_row()
+    {
+        Client.Status = FakeAdminClient.Ok(FakeAdminClient.Row("a", "Alpha", "off"), FakeAdminClient.Row("b", "Beta", "off"));
+        await _vm.PollAsync();
+
+        Client.Status = new AdminOk<StatusDto>(new StatusDto("ok", "1.0", "00:00:01", null, null,
+            new() { ["x"] = Raw("a", "Zed"), ["y"] = Raw("a", "Alpha"), ["z"] = Raw("b", "Beta") }));
+        await _vm.PollAsync();
+
+        Assert.Equal(["a", "b"], _vm.Rows.Select(r => r.Id).Order());
+        Assert.Equal(BannerKind.Unreachable, _vm.Banner);
+    }
+
+    [Fact]
+    public async Task Unreadable_status_shows_the_host_version_in_the_banner()
+    {
+        Client.Status = new AdminProblem(new ProblemInfo(200, "x", ProblemInfo.UnreadableCode, null, "0.9-old"));
+        await _vm.PollAsync();
+        Assert.Contains("format", _vm.BannerText);
+        Assert.Contains("0.9-old", _vm.BannerDetail);
+    }
+
+    [Fact]
+    public async Task An_exception_while_applying_a_poll_becomes_a_banner()
+    {
+        var vm = new HomeViewModel(_conn, _time, a => a());
+        vm.Rows.CollectionChanged += (_, _) => throw new InvalidOperationException("boom");
+        Client.Status = FakeAdminClient.Ok(FakeAdminClient.Row("a", "Alpha", "off"));
+
+        await vm.PollAsync();
+
+        Assert.Equal(BannerKind.Unreachable, vm.Banner);
+    }
+
     [Fact]
     public async Task Unknown_actual_is_shown_raw_without_crashing()
     {

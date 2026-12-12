@@ -7,6 +7,7 @@ using ToolBox.Core;
 using ToolBox.Core.Admin;
 using ToolBox.Core.Health;
 using ToolBox.Core.Toolsets;
+using ToolBox.Friends.Admin;
 
 namespace ToolBox.Host;
 
@@ -95,7 +96,7 @@ internal static class AdminApi
         });
 
         // Body is a JSON object that replaces this toolset's settings. Allowed on a pinned toolset: the env
-        // pin only governs `enabled`. Values are not validated yet (ADR-017); only "is an object" is checked.
+        // pin only governs `enabled`. The toolset's own validator (ADR-032), if it has one, runs before the write.
         group.MapPut("/toolsets/{id}/settings", async (string id, HttpRequest request,
             AdminWriteService writes, CancellationToken ct) =>
         {
@@ -113,6 +114,9 @@ internal static class AdminApi
             {
                 return AdminProblems.InvalidBody("Body is not valid JSON.");
             }
+
+            // Order: unknown id (404), body shape (400 invalid-body), settings (400 invalid-settings), then write.
+            if (writes.CheckSettingsValid(canonical, settings ?? []) is { } invalid) return invalid;
 
             return await writes.SetSettingsAsync(canonical, settings ?? [], ct);
         });
@@ -144,6 +148,10 @@ internal static class AdminApi
             });
             return Results.Json(new { shutdown = "requested" }, statusCode: StatusCodes.Status202Accepted);
         });
+
+        // Toolset-owned admin routes (ADR-035/037): one explicit call per toolset that has routes, inside this group,
+        // so they sit behind the plane and guard middlewares like everything above.
+        FriendsAdminEndpoints.Map(group);
 
         return group;
     }

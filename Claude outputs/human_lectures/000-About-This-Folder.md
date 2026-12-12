@@ -5,7 +5,7 @@
 **Audience: Timothy.** Every document here is written for him to read and learn from.
 
 ## Purpose
-Lectures that teach Timothy the concepts behind Tool_Box and behind how he works with AI, so that he understands his own project well enough to explain it, extend it, and defend it in interviews (target: software engineer at Microsoft).
+Lectures that teach Timothy the concepts behind Tool_Box and behind how he works with AI, so that he understands his own project well enough to explain it, extend it, and share it with others.
 
 ## How documents here are written
 - **Teaching first.** Start from first principles, explain *why* before *how*, and build each idea on the previous one.

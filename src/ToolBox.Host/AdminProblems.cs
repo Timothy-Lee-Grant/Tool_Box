@@ -36,4 +36,36 @@ internal static class AdminProblems
 
     public static IResult InvalidBody(string detail) =>
         Create(StatusCodes.Status400BadRequest, "invalid-body", detail);
+
+    private const int MaxSummaryErrors = 5;
+    private const int MaxMessageChars = 120;
+
+    /// <summary>
+    /// 400 with <c>errors</c> for programs and a readable <c>detail</c> for the GUI editor, which shows
+    /// title + detail only (#139). The summary is capped so a pathological validator cannot flood it.
+    /// </summary>
+    public static IResult InvalidSettings(IReadOnlyList<ToolBox.Core.SettingsError> errors)
+    {
+        var parts = errors.Take(MaxSummaryErrors).Select(e =>
+        {
+            string msg = e.Message.Length > MaxMessageChars ? e.Message[..MaxMessageChars] + "…" : e.Message;
+            return e.Key.Length == 0 ? msg : $"{e.Key}: {msg}";
+        }).ToList();
+        string detail = string.Join("; ", parts);
+        if (errors.Count > MaxSummaryErrors) detail += $"; …and {errors.Count - MaxSummaryErrors} more";
+        return Results.Problem(
+            statusCode: StatusCodes.Status400BadRequest,
+            title: "The settings were rejected; nothing was written.",
+            detail: detail,
+            extensions: new Dictionary<string, object?>
+            {
+                ["code"] = "invalid-settings",
+                ["errors"] = errors.Select(e => new { key = e.Key, message = e.Message }).ToList(),
+            });
+    }
+
+    /// <summary>500: the toolset's validator threw. Only the exception type is reported, never its message or the values.</summary>
+    public static IResult SettingsValidatorFailed(string exceptionType) =>
+        Create(StatusCodes.Status500InternalServerError, "settings-validator-failed",
+            $"The settings validator for this toolset failed unexpectedly ({exceptionType}); nothing was written.");
 }

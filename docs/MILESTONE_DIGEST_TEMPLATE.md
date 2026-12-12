@@ -1,6 +1,6 @@
 # Milestone digest template
 
-Use this as the body of the `next` → `main` PR at the end of a milestone. Build it from each issue's `## Session notes` comments. Merge with a merge commit, not squash. Timothy closes the issues after acceptance.
+Use this as the body of the `next` → `main` PR for a release (an epic, a milestone, or a single finished task worth shipping). Build it from the `## Session notes` comments of every issue merged since the last release. Merge with a merge commit, not squash. Timothy closes the issues after acceptance.
 
 ---
 

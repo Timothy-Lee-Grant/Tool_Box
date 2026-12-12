@@ -28,6 +28,8 @@ flowchart LR
       B["Basics<br/>ping · server_info · current_time"]
       V["Voxel<br/>12 shape tools + VoxelWorld"]
       E["Embedded<br/>build tools (off by default)"]
+      P["Paint<br/>skeleton: settings + limits, no tools yet (off by default)"]
+      F["AI Friends<br/>settings, stores, chat engine, admin routes (incl. SSE chat), no MCP tools (off by default)"]
     end
     VW["VoxelViewerBroadcastService<br/>(WebSocket :8090, loopback by default)"]
   end
@@ -41,7 +43,7 @@ flowchart LR
   COMP --> CORE
   COMP --> REC --> GATE
   REC -- "gate snapshot changed" --> NOTIF -- "list_changed (stdio only)" --> T
-  MCP --> GATE --> B & V & E
+  MCP --> GATE --> B & V & E & P
   REC -- "Start / Stop" --> VW
   V --> VW -- "world updates" --> Browser
 ```
@@ -53,6 +55,11 @@ Reading the picture:
 - **Tool-list change notification.** After each reconcile pass, `ToolsetReconcilerService` compares `ToolsetGate.Snapshot()` before and after and, only if the open set differs, calls `IToolListChangedNotifier` once (never at startup or shutdown). `RunStdioAsync` replaces the default no-op with `StdioToolListChangedNotifier`, which sends `notifications/tools/list_changed` on the single long-lived session. Stateless HTTP has no channel that outlives a request, so it keeps the no-op and does not advertise `tools.listChanged`; HTTP clients poll `tools/list`. Push over HTTP waits for the SDK 2.0 evaluation (#77). See ADR-022.
 - **Voxel** brings its own background work (ADR-010), now a start/stop lifecycle rather than a container-started service, which streams world changes to a browser viewer. The agent never talks to that channel.
 
+- **AI Friends** (#186, epic #184) is opt-in and so far a skeleton with **no MCP tools** (the chat will live in the admin plane, ADR-035). `FriendsSettings` (`ollamaUrl`, `allowRemoteOllama`, `defaultModelId`, `requestTimeoutSeconds`; a non-loopback host needs `allowRemoteOllama`, while `localhost`, `127.0.0.0/8`, `::1` and `host.docker.internal` are always allowed, judged by name without DNS). `OllamaProbe` does `GET /api/tags` with a 2 s timeout and sets `friends.llm` in `ComponentStatusRegistry` to `ok`, `unavailable: cannot connect`, `unavailable: timed out after 2 s` or `unavailable: HTTP <code>` (never the URL, because `/health` shows it). `FriendsLifecycle` probes once on start, then seeds the data folder on first start (a disk error fails the start with a reason), and removes the key on stop; no timer. **Storage (#187):** under `IToolsetStorage.DirectoryFor("friends")`, created lazily by the first write (a toolset that was never started leaves nothing): `characters/<id>.json` (Character Card V3), `models.json`, `user.json`, `templates/default-system.txt`, `conversations/<id>.jsonl` (header line, then one message per line; append + flush, rewrite via temp + move on edit or delete) and a `.seeded` marker. Seeding writes two sample characters, three model profiles and the template, create-new only with the marker written last, so a deleted sample stays deleted. Reads never write: a file that won't parse is skipped and reported, and any write that replaces it first copies it to `<name>.bad-<UTC>`. Import through the API is the untrusted path (provenance forced to `imported`, allow-list on `extensions.toolbox`); a card file copied by hand into `friends/characters/` is read as the user's own (its provenance and trustedBy are honored), because writing into the user's data folder already implies full local access. With AI Friends on and Ollama not running, the host reports degraded; that's expected. F-E adds a recheck route over the public `ProbeAsync`.
+
+**Chat engine (#188).** `ChatEngine.SendAsync` / `RegenerateAsync` turn a conversation into a stream of `ChatEvent`s (`state`, `token`, `done`, `error`; the rest of the §2.6 vocabulary is defined but not emitted). `PromptBuilder` orders system template, example turns, history oldest-first, the newest message and the post-history instruction last, inside a budget of `NumCtx − min(1024, NumCtx/4)` with the estimate scaled by a per-model-profile correction factor learned from Ollama's real `prompt_eval_count` (it only rises, capped at 3). One generation per conversation (a second send throws `ConversationBusyException`). A user cancel saves the partial reply with `interrupted: true` (nothing if no token arrived); a model error saves no reply and keeps the user's message, and `RegenerateAsync` answers it without a duplicate. `IChatClient` (Microsoft.Extensions.AI) is the seam; `OllamaChatOptions.cs` is the only file that names the vendor library (an architecture test enforces it). `Done.finishReason` is `stop`, `length` or `other`. The engine keeps `friends.llm` current through `IFriendsLlmStatus`.
+- **Paint** (#165, ADR-033) is opt-in and so far a skeleton: a catalog entry with a settings validator, `PaintSettings` (defaults, minimums and code ceilings), `PaintLimits` (re-reads its settings on every call) and the `PaintCanvas` singleton (#166): an ordered stroke list behind one lock with a `Revision`, which survives off/on, plus seven tools (`PaintTools`). Strokes are the source of truth; a stroke has a kind (path, rect, ellipse, gradient). The painting is saved to `<desired-state dir>/paint/canvas.json` (`PaintPersistence`: `{version, canvas, strokes}`, atomic temp-and-move write, debounced about 2 s after the last write, flushed by `PaintLifecycle.StopAsync`; loaded once on the process's first start; a corrupt file is renamed `.bad`, a newer version is never overwritten). It has no rendering yet (P-E); P-F adds the viewer.
+
 ## 2. Projects and dependencies
 
 ```mermaid
@@ -61,6 +68,8 @@ flowchart TD
   Host --> Basics["ToolBox.Basics"] --> Core
   Host --> Voxel["ToolBox.Voxel"] --> Core
   Host --> Embedded["ToolBox.Embedded"] --> Core
+  Host --> Paint["ToolBox.Paint<br/>(SkiaSharp)"] --> Core
+  Host --> Friends["ToolBox.Friends<br/>(model client library only in OllamaChatOptions.cs)"] --> Core
 ```
 
 `ToolBox.Desktop` (Avalonia 12.2.0 GUI shell, ADR-026) is a separate executable. It references `ToolBox.Core` only, never Host or a toolset; the Layer 0 test in `tests/ToolBox.Desktop.Tests` enforces that. It holds the host connection layer (#135, ADR-027) in `Connection/`, with no Avalonia types: `HostLocator` reads `host.json`, accepts only loopback URLs (`LoopbackUrl`) and verifies with `HostProbe`; `AdminClient` (behind `IAdminClient`) calls the admin API with a per-request Bearer token and returns result values (`AdminAccepted`, `AdminConflict`, `AdminProblem`, `AdminUnreachable`, ...) instead of throwing. The window shows the **home page** (#136, ADR-028): `HomeViewModel` polls `GET /status` every 2 s only while the window is visible, through `IHostConnection` (locates the host each tick, reuses one `AdminClient`), and renders a connection banner plus one `ToolsetRowViewModel` per toolset. Toggles send an intent and show `starting`/`stopping` until a poll confirms; polls never overlap. The GUI can also **start and stop the host** (#137, ADR-029): `HostLauncher` spawns `ToolBox.Host --mode background` as a detached child (no shell, no redirected pipes, no job object), waits up to 30 s for `host.json` plus a passing probe, and reads failures from the exit code alone (2 bad mode, 3 port taken, 4 already running = connect). `File → Quit, leave host running` quits the GUI only; `Quit and stop host` calls `POST /shutdown` and never kills by PID. The GUI lives in the **tray** (#138, ADR-030): the window's X hides it (polling stops) and only Quit, app/OS shutdown or Cmd-Q exit; the tray menu is Open, Stop host (shows the window, confirms, stops, GUI stays), Quit (host keeps running). The GUI is **single-instance per user**: `Tray/SingleInstance` takes an exclusive lock file and listens on a current-user-only named pipe that accepts exactly one fixed `activate` message; a second launch sends it and exits. With no tray, X quits as before. **Pages and navigation** (#139): `MainWindowViewModel.CurrentPage` is null for home, otherwise a `PageViewModel` made by `Pages/PageRegistry` (a dictionary from toolset id to factory). An id with no entry gets `GenericToolsetPageViewModel` (state, reason, pinned lock and a JSON settings editor), so every toolset has a page from day one. Home stays alive underneath, so its poll keeps feeding open pages. Clicking a row calls `Open(row)`; the fixed "RAG (coming soon)" entry calls `OpenRag()`, which opens a static stub that is not a toolset (it is absent from `GET /toolsets` and has no toggle). The editor sends `PUT /toolsets/{id}/settings` through `IAdminClient.SetSettingsRawAsync`: a syntax error is caught locally, any other JSON (even a non-object) goes to the server, which decides; a 202 means "Saved, applying…" and the confirmed settings change only with the next poll (ADR-020). Polls update the editor only while it is clean; typed text is never overwritten (a notice plus Reload instead). `ProblemInfo` now carries the problem+json `detail`. **To add a page (S3 voxel, S5 RAG):** one `PageRegistry.Register(id, factory)` call, one `DataTemplate` in `MainWindow.axaml`; registering `rag` replaces the stub. Later S2 issues add more pages.
@@ -121,6 +130,8 @@ flowchart LR
     DT -. Layer 0 test forbids .-> T2
   end
 ```
+
+`ToolBox.Core/Toolsets/IToolsetStorage` (ADR-034) hands a toolset its own directory, `<directory of the desired-state file>/<toolsetId>/`; the Host implements it (`HostToolsetStorage`) from the resolved `Desired:Path`, so overriding that path moves all toolset data. The directory is created lazily by the caller. Paint (#166) is the first user; Voxel (S3) and RAG (S5) will reuse it.
 
 `ToolBox.Core/Instance` holds the single-instance lock (`InstanceLock`), the discovery file (`HostInfoFile`, `host.json`) and `HostProbe`; the Host's `BackgroundMode` ties them to startup (ADR-024).
 
@@ -215,6 +226,18 @@ Defined in one place, `src/ToolBox.Host/Ports/PortTable.cs`. Every port and bind
 
 ### Admin API: control plane vs data plane (ADR-019)
 
+*Friends routes (#189, ADR-037):* the toolset owns its admin routes and the Host calls one mapping method inside the admin group, so they sit behind the same guards.
+
+```mermaid
+flowchart LR
+  C[Client + token] --> G[Plane separation + admin guard]
+  G --> A["AdminApi.MapAdminApi: health, status, toolsets, ..."]
+  A -->|"FriendsAdminEndpoints.Map(group)"| F["/api/v1/friends group<br/>filter: toolset on? else 409 toolset-off"]
+  F --> S[Stores, ChatEngine, OllamaProbe]
+```
+
+*Direction (ADR-035, #185):* the admin port's purpose widens to the control plane **plus private user-facing APIs (loopback, token-guarded)**, so the planned AI Friends chat (SSE over `POST /api/v1/friends/...`, no MCP tools) sits behind the same guards. The spike proved SSE passes through both middlewares per event. Structure does not change yet.
+
 The HTTP host opens a **second loopback endpoint** on the same `WebApplication`. Agents use MCP (data plane); the GUI and curl use `/api/v1` (control plane). Agents have no route to the control plane, which enforces epic #23 decision 7.
 
 ```mermaid
@@ -254,11 +277,12 @@ Per request, in order:
 | `GET /api/v1/status` | `status`, `version`, `uptime`, `components`, `desiredState {status, path, reason}`, and a `toolsets` map |
 | `GET /api/v1/toolsets`, `GET /api/v1/toolsets/{id}` | Per toolset: `desired`, `effective`, `actual` (`off`, `starting`, `on`, `stopping`, `failed`), `reason`, `pinnedBy`, `settings` (the last three omitted when null), then `id`, `name`, `description` (always present; #134). The metadata comes from `ToolsetCatalog`, the registry of what exists, which holds Id + Name + Description together; `/health` does not carry it. The PUT responses' `toolset` object has the same shape |
 | `PUT /api/v1/toolsets/{id}/enabled` | Body `{"enabled": bool}`; 202; 409 `pinned-by-env` when `TOOLBOX_TOOLSETS` pins it |
-| `PUT /api/v1/toolsets/{id}/settings` | Body is a JSON object that replaces the toolset's settings; 202; allowed on a pinned toolset |
+| `PUT /api/v1/toolsets/{id}/settings` | Body is a JSON object that replaces the toolset's settings; 202; allowed on a pinned toolset. 400 `invalid-settings` (with `errors: [{key, message}]` and a readable `detail`) when the toolset's own validator objects; 500 `settings-validator-failed` if that validator throws (ADR-032) |
 | `POST /api/v1/reconcile` | Requests a reconcile; no write; 202 |
 | `POST /api/v1/token/rotate` | Replaces the token file; 204, no body; the old token stops working at once |
+| `GET /api/v1/friends/status`, `POST /api/v1/friends/recheck` | AI Friends (#189, ADR-037). Owned by the toolset (`ToolBox.Friends/Admin/`), mapped by one `FriendsAdminEndpoints.Map(group)` call. A group filter answers `409 toolset-off` unless the toolset is on. `status` returns `{llm}` (the last probe label or null); `recheck` probes now and returns `{llm}` (200 even when Ollama is down). Step 3 adds `GET /characters`, `GET/PUT/DELETE /characters/{id}`, `POST /characters/import`, `PUT /characters/{id}/trust`, `GET /models`, `PUT/DELETE /models/{id}`, `GET/PUT /user`. Minimal APIs bind handler parameters before endpoint filters run, so no route declares a bound body: each handler reads it with `BodyLimit.ReadJsonAsync` (after the gate; 64 KiB, import 1 MiB; 413 / 400 invalid-body). Step 4 adds `GET/POST /conversations`, `GET/PATCH/DELETE /conversations/{id}`, `POST /conversations/{id}/cancel` (calls `ChatEngine.Cancel`), and the SSE routes `POST /conversations/{id}/messages` and `/retry` (event contract in README and ADR-037; `SseWriter`, `FriendsConversationEndpoints`). The handler takes the engine's enumerator right after accepting the send and disposes it in a `finally`, so a client that disconnects at any point cannot leave the conversation busy. Keep-alive interval: config `Friends:SseKeepAliveMs` (default 15000). The model adapter drops the HTTP connection on cancel, because OllamaSharp does not interrupt a read that is already waiting |
 
-The admin API is the single writer of the desired-state file (ADR-017). Every write is one critical section under `AdminWriteService`'s lock: validate (404 unknown id, 409 pin, 400 body) → `Load` → change one toolset → `Save` → `RequestReconcile()` → 202. The 202 body describes the state just saved, because `DesiredRosterSource`'s cached view is stale until the reconciler loop refreshes. Errors are `application/problem+json` with a stable `code` (ADR-020). The routes are not MCP tools (decision 7), and `/health` on the MCP port still shows neither `settings` nor `pinnedBy`.
+The admin API is the single writer of the desired-state file (ADR-017). Every write is one critical section under `AdminWriteService`'s lock: validate (404 unknown id, 409 pin, 400 body, 400 settings via the catalog entry's optional `ValidateSettings`, ADR-032) → `Load` → change one toolset → `Save` → `RequestReconcile()` → 202. The 202 body describes the state just saved, because `DesiredRosterSource`'s cached view is stale until the reconciler loop refreshes. Errors are `application/problem+json` with a stable `code` (ADR-020). The routes are not MCP tools (decision 7), and `/health` on the MCP port still shows neither `settings` nor `pinnedBy`.
 
 ```mermaid
 flowchart LR
@@ -268,6 +292,61 @@ flowchart LR
   R --> B[ToolsetStatusBoard]
   B -->|read| A
 ```
+
+**Settings validation (ADR-032), Before → After.** A toolset's catalog entry may carry a `ValidateSettings` delegate. The PUT runs it before anything is written, and the roster runs it on load, where invalid or unknown keys are dropped one by one with a single warning instead of failing.
+
+```mermaid
+flowchart LR
+  subgraph Before
+    P1[PUT settings] --> O1{is object?} --> W1[Save]
+    L1[Load file] --> R1[Roster]
+  end
+  subgraph After
+    P2[PUT settings] --> O2{is object?} --> V2{"entry.ValidateSettings"}
+    V2 -->|errors| E2["400 invalid-settings"]
+    V2 -->|throws| X2["500 settings-validator-failed"]
+    V2 -->|ok or no validator| W2[Save]
+    L2[Load file] --> S2["drop bad keys, warn once"] --> R2[Roster]
+  end
+```
+
+**Paint skeleton and live settings (ADR-033), Before → After.** Core gets `IToolsetSettingsSource` (`Get(toolsetId)`), implemented in the Host as `RosterSettingsSource` over `DesiredRosterSource.Current`. The reconciler refreshes that roster on every reconcile, so a toolset that asks per call sees a PUT or a hand edit within about a second, with no restart. The Docker image now publishes for one runtime identifier (`linux-x64` or `linux-arm64`, from `TARGETARCH`), so only one platform's native `libSkiaSharp` ships.
+
+```mermaid
+flowchart LR
+  subgraph Before
+    H1[Host] --> T1["Basics, Voxel, Embedded"]
+    D1["Docker publish: portable, no RID"]
+  end
+  subgraph After
+    H2[Host] --> T2["Basics, Voxel, Embedded, Paint"]
+    T2 --> PS["PaintSettings.Validate (catalog entry)"]
+    T2 --> PL["PaintLimits (per call)"] --> SRC["IToolsetSettingsSource (Core)"]
+    SRC --> RS["RosterSettingsSource (Host)"] --> RO["DesiredRosterSource.Current"]
+    T2 --> SK["SkiaSharp, one native binary per image"]
+    D2["Docker publish: -r from TARGETARCH"]
+  end
+```
+
+**AI Friends skeleton (#186), Before → After.**
+
+```mermaid
+flowchart LR
+  subgraph Before
+    H1[Host] --> C1["Catalog: basics, voxel, embedded, paint"]
+  end
+  subgraph After
+    H2[Host] --> C2["Catalog: + friends (off by default)"]
+    C2 --> FS["FriendsSettings.Validate / From"]
+    C2 --> FL["FriendsLifecycle"] --> P["OllamaProbe (GET /api/tags, 2 s)"]
+    P --> R["ComponentStatusRegistry: friends.llm"]
+    P --> SRC["IToolsetSettingsSource (per call)"]
+  end
+```
+
+With AI Friends on and Ollama not running, the host reports degraded; that's expected.
+
+linux-arm64 loading is not proven in P-C: Paint is opt-in and Skia loads lazily, and no arm64 job exists. It is a release blocker in P-G (#169).
 
 The token is 32 random bytes (base64url) in `<LocalApplicationData>/ToolBox/admin-token` (mode 0600, directory 0700 on Unix; override `Admin:TokenPath` / `TOOLBOX_Admin__TokenPath`). Comparison hashes both sides with SHA-256 then `FixedTimeEquals`. Replacing the file by hand also rotates the token with no restart. The container sets the path under `/tmp/toolbox` because its user cannot write `/app`.- Desired-state file path: `Desired:Path` (env `TOOLBOX_Desired__Path`), default `LocalApplicationData/ToolBox/desired-state.json`. Not a port, but the other deployment key the Host reads at startup (ADR-017).
 
@@ -312,7 +391,7 @@ gitGraph
   commit id: "S1 work…"
 ```
 
-`main` = released and always working (the résumé link). `next` = integration. One `claude/issue-*` branch per task.
+`main` = released and always working; every push to it publishes the Docker image's `:latest`. Releases happen whenever `next` holds something worth shipping (see `docs/AI_WORKFLOW.md`, Releases). `next` = integration. One `claude/issue-*` branch per task.
 
 ## 6. Roadmap: where this is heading
 

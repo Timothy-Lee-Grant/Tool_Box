@@ -17,7 +17,11 @@ public sealed record AdminAccepted : AdminResult;
 public sealed record AdminNoContent : AdminResult;
 
 /// <summary>The fields of an RFC 9457 problem+json body the GUI uses. All three are null if the body was not parseable.</summary>
-public sealed record ProblemInfo(int Status, string? Title, string? Code, string? Detail = null);
+public sealed record ProblemInfo(int Status, string? Title, string? Code, string? Detail = null, string? HostVersion = null)
+{
+    /// <summary><see cref="Code"/> of a 2xx whose body this GUI could not read: usually a host of a different version.</summary>
+    public const string UnreadableCode = "unreadable-response";
+}
 
 /// <summary>409, e.g. a toolset pinned by the host's environment.</summary>
 public sealed record AdminConflict(ProblemInfo Problem) : AdminResult;

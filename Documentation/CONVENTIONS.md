@@ -6,7 +6,7 @@ Moved here from `CLAUDE.md` on 2026-11-06 (issue-driven workflow, ADR-013) so it
 
 ## Rules 
 - When you generate a markdown file, it should be in the format of (number of sequence in folder)-(Title). This way it is easy to organize the documents in time sequenced order. To keep the ordering, the (number of sequence in folder) should be three digits (eg, 001, 002, 003, ..., 035, etc). Then in the document, you should have the first line telling the time of creation in the format of Year_Month_Day_Hour_Min-(Title), where min hour day month year are all numbers so the organization is easy.
-- Also feel free to update my persona.md file when you find new information about me which you think will be helpful to capture. My persona.md is a living document which keeps a wholistic idea of who I am, my current state, my goals, and the projects which I have worked on (and the skills which those projects demonstraite). I use this persona.md file in many projects, including one which gives the agent an understanding of my situation, so we can think of ideas for projects and other things I need to do to accomplish my goals (like getting into Microsoft as a software engineer). You can edit this persona.md file at any time if you see that a change would be helpful, regardless of if the user explicitly asks in their prompt.
+- Also feel free to update my persona.md file when you find new information about me which you think will be helpful to capture. My persona.md is a living document which keeps a wholistic idea of who I am, my current state, my goals, and the projects which I have worked on (and the skills which those projects demonstraite). I use this persona.md file in many projects, including one which gives the agent an understanding of my situation, so we can think of ideas for projects and other things I need to do to accomplish my goals (learning, building tools I use, and sharing what I build). You can edit this persona.md file at any time if you see that a change would be helpful, regardless of if the user explicitly asks in their prompt.
 
 ## Documentation Folders
 ### Brainstorms
@@ -22,7 +22,7 @@ Documents in this folder are for archive purposes. I will use documents in here 
 
 ### ProjectCaptures
 
-This folder will contain one single file which are used to capture the state of the project at the time requested. This document should only be appended onto by logging a new state. Don't append to this document unless the user specificlly asks for it. When the user ask to add documents to all folders in documentation, they do not mean this one unless specificlly said to do this targeted file. This document should be mainly for concuption of other llm models. The point of this file is to be able to capture and articulate the state of the project, design difficulties I am having, find stories which might be useful to me in interviews. highlight things which I should high light. I will copy and paste this file into my other projects to help me track projects which I am doing and help me prepare for interviews. I am targeting Microsoft as a software engineer.
+This folder will contain one single file which are used to capture the state of the project at the time requested. This document should only be appended onto by logging a new state. Don't append to this document unless the user specificlly asks for it. When the user ask to add documents to all folders in documentation, they do not mean this one unless specificlly said to do this targeted file. This document should be mainly for concuption of other llm models. The point of this file is to be able to capture and articulate the state of the project, design difficulties I am having, and highlight what is worth sharing about it. I will copy and paste this file into my other projects to help me track the projects I am doing. (It was first written for interview preparation; that is no longer the goal, so earlier captures read that way.)
 
 ### ImplementationPlans
 
@@ -76,4 +76,4 @@ The project needs to be able to be packaged after its release. We need to come u
 
 #### Presentation
 
-Because I make YouTube vidoes, I want to do a video where I showcase the project and give a demonstration. I will then put a link to that video on my resume. In this section, outline the entirety of what I should cover and discuss in the video.
+Because I make YouTube vidoes, I want to do a video where I showcase the project and give a demonstration. I will then share the video with people who might use or learn from the project. In this section, outline the entirety of what I should cover and discuss in the video.
