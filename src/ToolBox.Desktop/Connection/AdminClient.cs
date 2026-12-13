@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ToolBox.Core.Admin;
+using ToolBox.Core.Instance;
 
 namespace ToolBox.Desktop.Connection;
 
