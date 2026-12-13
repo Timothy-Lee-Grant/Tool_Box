@@ -1,6 +1,4 @@
-using ToolBox.Core.Instance;
-
-namespace ToolBox.Desktop.Connection;
+namespace ToolBox.Core.Instance;
 
 /// <summary>Where the background host stands, as far as the locator can verify. No Avalonia types here.</summary>
 public abstract record HostState;
