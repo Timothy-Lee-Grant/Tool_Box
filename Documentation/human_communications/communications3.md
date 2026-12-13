@@ -123,3 +123,107 @@ curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8095/api/v1/friends/m
 ```
 
 The first lists Juniper and Ferris, the second the three model profiles with whether each is pulled in Ollama.
+
+---
+
+2. Give me a brief overview of the Paint toolset: what we're doing, where it stands, which technologies are used and how they work together, and how the painting actually happens.
+
+---
+
+# Answer — Dec 12 (Paint)
+
+## What Paint is
+
+A toolset (`paint`, off by default) that lets an **AI agent paint**. The agent (Claude Code, for example) calls MCP tools like `stroke` and `fill_ellipse`. Tool_Box records each mark on a canvas and saves the painting to disk. The goal for v1: the agent can also **look at** its painting (`view_canvas` returns a picture) and correct it, while you watch live in a browser.
+
+Design: `Documentation/Brainstorms/005-Paint-Toolset.md`. Epic: #162 (milestone M9). It's parked while AI Friends is built.
+
+## Where it stands
+
+| Task | What | Status |
+|---|---|---|
+| P-A #163 | Spike: choose the drawing library → **SkiaSharp** (ADR-031) | done |
+| P-B #164 | Spike: return an image from an MCP tool → works; size limits measured | done |
+| P-C #165 | `ToolBox.Paint` project, validated settings, live limits (ADR-032, 033) | done |
+| P-D #166 | Canvas model, 7 tools, saving to disk (ADR-034) | done |
+| P-E #167 | **Rendering** + `view_canvas` (the agent sees its painting) | next, not started |
+| P-F #168 | Browser viewer, live updates, replay | not started |
+| P-G #169 | End-to-end test, README, release prep (incl. arm64 check) | not started |
+
+**The important point for "how does the painting happen":** today **no pixels exist anywhere**. A painting is a list of instructions (strokes). SkiaSharp is installed and proven to load, but nothing draws with it yet. Turning strokes into an image is exactly P-E. (The landscape picture I showed you on Dec 8 came from a quick Python stand-in, not Tool_Box.)
+
+## How the pieces connect
+
+```
+ Claude Code (or any MCP client)
+  │  MCP tool call: stroke {points, color, width, opacity}
+  ▼
+ ToolBox.Host ── gate: is "paint" on?  (off → "toolset 'paint' is off")
+  │
+  ▼
+ ToolBox.Paint
+  ├─ PaintTools ........ the 7 MCP tools; turn bad input into "refused: ..." text, never exceptions
+  ├─ PaintLimits ....... reads your settings on every call (live, no restart)
+  ├─ PaintCanvas ....... the stroke list + one lock + a Revision counter
+  ├─ PaintPersistence .. saves ~2 s after the last change → canvas.json (atomic: .tmp then move)
+  └─ PaintLifecycle .... on: load the file (first time only) · off/shutdown: save now
+        │
+        ▼
+ <your ToolBox data folder>/paint/canvas.json      (follows TOOLBOX_Desired__Path when overridden)
+
+ P-E adds:  PaintCanvas.Snapshot() → SkiaSharp draws it → PNG → returned to the agent as an image
+ P-F adds:  the stroke list → browser page (live) → you watch it being painted
+```
+
+## Technologies, and what each one does here
+
+| Technology | Its job | In use now? |
+|---|---|---|
+| .NET 10 / C# | everything | yes |
+| MCP C# SDK (`ModelContextProtocol`) | turns `[McpServerTool]` methods into tools an agent can call | yes |
+| JSON (System.Text.Json) | `canvas.json`, the saved painting | yes |
+| `TimeProvider` | the 2-second save timer, swappable for a fake clock in tests | yes |
+| `IToolsetSettingsSource` / `IToolsetStorage` (Core) | live settings / the data folder, provided by the Host | yes |
+| **SkiaSharp** | 2D drawing engine (the same one Chrome and Avalonia use): anti-aliased strokes, gradients, blend modes, PNG encoding | installed, **drawing starts in P-E** |
+| `SkiaSharp.NativeAssets.Linux.NoDependencies` | the native Skia library for the Docker image, without font libraries | yes (image builds and loads it) |
+| MCP image content (`ImageContentBlock`) | sends the PNG back to the agent, text summary first | proven in the P-B spike; real use in P-E |
+| Browser + WebSocket | the live viewer, the same pattern as Voxel's | P-F |
+
+## The main shapes
+
+```
+Stroke  (one tool call = one stroke)          Canvas  (canvas.json)
+├─ Kind: path | rect | ellipse | gradient     ├─ version: 1
+├─ Points: [(x, y), ...]   logical units      ├─ canvas: { width: 1000, height, background }
+├─ Color, Opacity, Width, Brush ("round")     └─ strokes: [ Stroke, Stroke, ... ]   in drawing order
+└─ Color2, Shape (gradients only)
+
+Coordinates: x always 0..1000; height follows the aspect ratio of the canvasWidth/canvasHeight
+settings (1024×1024 by default → 1000×1000 logical). Pixels are decided only at render time.
+
+Settings (each with a default, a minimum and a hard ceiling):
+  canvasWidth 1024 · canvasHeight 1024 · maxStrokes 10000 · maxPointsPerStroke 2000 · maxImagePixels ~1M
+```
+
+**Why store strokes, not pixels:** undo is "remove the last stroke"; layering comes for free (strokes are drawn in order, with opacity); the painting can be rendered at any size; and P-F can replay it stroke by stroke as a timelapse.
+
+## One stroke, start to finish
+
+1. The agent calls `stroke` with points, colour, width and opacity.
+2. The gate checks that Paint is on.
+3. `PaintLimits` reads the current settings; `PaintCanvas` validates everything at once (colour format, point count, coordinates, stroke limit) and either adds the stroke or returns `refused: ...` listing up to 5 problems.
+4. The Revision counter goes up, and `Changed` fires.
+5. `PaintPersistence` (re)starts its 2-second timer; when it fires, it copies a snapshot under the lock and writes `canvas.json` atomically.
+6. The agent gets short text back: `stroke 4 added (path, 8 points). 5/10000 strokes.`
+
+## Where to look in the code
+
+- `src/ToolSets/ToolBox.Paint/PaintTools.cs` (the 7 tools), `PaintCanvas.cs` (the heart), `PaintModel.cs` (the shapes)
+- `PaintPersistence.cs` (saving and loading), `PaintSettings.cs` (limits and validation)
+- `docs/DECISIONS.md` ADR-031 to 034 (why SkiaSharp, validation, live settings, storage)
+- `docs/images/paint-render-spike-skia.png` (what SkiaSharp produced in the spike)
+- `tests/ToolBox.Paint.Tests/` (canvas, limits, persistence tests)
+
+## When you come back to Paint
+
+Start at P-E (#167). Its open choices are written down: a 512 px default image and a 1024 px maximum, a ~1 MB cap so Claude Code never disconnects (a stdio message over 16 MB drops the whole server), quantized colour buckets for the text summary, allowing strokes slightly off the canvas, and one-point "dabs".
