@@ -48,3 +48,6 @@
 # Shared host-finding / loopback validation (ADR-027) now lives in Core/Instance (covered above); its tests guard a security check.
 /tests/ToolBox.Core.Tests/LoopbackUrlTests.cs @Timothy-Lee-Grant
 /tests/ToolBox.Core.Tests/HostFinderTests.cs @Timothy-Lee-Grant
+# Terminal client (#190, ADR-038): holds the admin token and decides where to send it, so it is named here by path.
+/src/ToolBox.Chat/ @Timothy-Lee-Grant
+/tests/ToolBox.Chat.Tests/ @Timothy-Lee-Grant

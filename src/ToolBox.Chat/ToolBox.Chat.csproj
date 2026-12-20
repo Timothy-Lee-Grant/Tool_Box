@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Shared settings come from Directory.Build.props.
+       Terminal client for AI Friends (#190). References ToolBox.Core only and NO packages: the layer test in
+       ToolBox.Chat.Tests asserts both. It holds the admin token, so it is CODEOWNED. Not part of the Docker image. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>toolbox-chat</AssemblyName>
+    <RootNamespace>ToolBox.Chat</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ToolBox.Core\ToolBox.Core.csproj" />
+  </ItemGroup>
+
+</Project>

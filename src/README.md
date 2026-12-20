@@ -8,6 +8,7 @@ All product code. Four kinds of project:
 | [`ToolSets/`](ToolSets/) | One class library per toolset (Basics, Voxel, Embedded, Paint) | Core only |
 | [`ToolBox.Host/`](ToolBox.Host/) | The one executable: composes Core and every toolset, serves MCP and the admin API | Core and every toolset |
 | [`ToolBox.Desktop/`](ToolBox.Desktop/) | The Avalonia GUI | Core only; it talks to the Host over HTTP |
+| [`ToolBox.Chat/`](ToolBox.Chat/) | `toolbox-chat`, the terminal client for AI Friends | Core only, no packages; it talks to the Host over HTTP |
 
 ```
             ToolBox.Core

@@ -3,6 +3,7 @@
     <Project Path="src/ToolBox.Core/ToolBox.Core.csproj" />
     <Project Path="src/ToolBox.Host/ToolBox.Host.csproj" />
     <Project Path="src/ToolBox.Desktop/ToolBox.Desktop.csproj" />
+    <Project Path="src/ToolBox.Chat/ToolBox.Chat.csproj" />
   </Folder>
   <Folder Name="/src/ToolSets/">
     <Project Path="src/ToolSets/ToolBox.Basics/ToolBox.Basics.csproj" />
@@ -21,5 +22,6 @@
     <Project Path="tests/ToolBox.Host.Tests/ToolBox.Host.Tests.csproj" />
     <Project Path="tests/ToolBox.E2E.Tests/ToolBox.E2E.Tests.csproj" />
     <Project Path="tests/ToolBox.Desktop.Tests/ToolBox.Desktop.Tests.csproj" />
+    <Project Path="tests/ToolBox.Chat.Tests/ToolBox.Chat.Tests.csproj" />
   </Folder>
 </Solution>

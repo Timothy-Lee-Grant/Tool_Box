@@ -306,6 +306,20 @@ docker compose down
 | 2 | Unknown transport (valid: `stdio`, `http`) |
 | 3 | A required port is already in use. The message names the service, port and the setting to change. A taken viewer port does not exit; it shows up in `/health`. |
 
+## Chat from the terminal (AI Friends)
+
+`toolbox-chat` is a small terminal client for AI Friends. It talks to the background host's admin API, so start the host first (`dotnet run --project src/ToolBox.Host -- --mode background`, or from the GUI) and turn AI Friends on. It is not part of the Docker image.
+
+```bash
+dotnet run --project src/ToolBox.Chat -- --character juniper
+```
+
+- **Arguments.** `--character <id>`, `--model <id>` (a model profile id), `--conversation <id>`. With no arguments it shows a picker (resume a conversation, or choose a character and a model). `--conversation` resumes (adding `--model` switches that conversation's model first) and cannot be combined with `--character`. Without a terminal and without `--character` or `--conversation` it exits with code 4 instead of waiting.
+- **While chatting.** Replies stream as they arrive. **Ctrl-C during a reply** asks the host to stop it (the part already shown is saved and marked interrupted); a **second Ctrl-C** quits. Ctrl-C at the prompt quits. If a reply fails after some text was shown, that text is marked `[not saved]`. Slash commands: `/new`, `/model [id]`, `/character [id]`, `/history` (20 earlier messages at a time, printed below what is on screen), `/retry`, `/quit`, `/help`. Start a message with `//` to send a literal leading `/`.
+- **Finding the host.** From `host.json` and the `admin-token` file in the per-user `ToolBox` folder. To use a host started with a different folder or token path, set the same variables the host reads: `TOOLBOX_Instance__Dir` and `TOOLBOX_Admin__TokenPath`. Addresses that are not loopback are refused and the token is never printed.
+- **Exit codes** (the GUI launcher relies on these): `0` normal, `1` unexpected error, `2` Tool_Box not running or unreachable (also: the admin token can't be read, `host.json` fails the loopback check, the connection was lost), `3` AI Friends is off, `4` invalid arguments.
+- **Colour** is used only when stdout is a terminal and `NO_COLOR` is not set.
+
 ## Run in the background
 
 `--mode background` runs the host as a long-lived local service for the GUI and CLI: HTTP MCP on `127.0.0.1:8080`, the admin API on `127.0.0.1:8095`, and the reconciler. It is a run profile on top of HTTP (ADR-024), so it cannot be combined with `--transport stdio`.
