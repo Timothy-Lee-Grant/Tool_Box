@@ -8,6 +8,7 @@ One xUnit test project per source project, plus a black-box E2E project.
 | `ToolBox.Host.Tests` | The host: admin API, guards, reconciler, both transports, settings validation |
 | `ToolBox.Basics.Tests`, `ToolBox.Voxel.Tests`, `ToolBox.Embedded.Tests`, `ToolBox.Paint.Tests` | One per toolset |
 | `ToolBox.Desktop.Tests` | GUI: view models, the connection layer, tray, headless windows, plus real-host contract tests |
+| `ToolBox.Chat.Tests` | `toolbox-chat`: argument parsing, the SSE reader, a fake Kestrel host for whole-session tests, and the layer test |
 | `ToolBox.E2E.Tests` | Black box: a real background host as a child process, and the real Docker image (ADR-025) |
 
 ## Running

@@ -22,6 +22,8 @@
   <ItemGroup>
     <!-- MCP client + ASP.NET types arrive transitively through the Host reference -->
     <ProjectReference Include="..\..\src\ToolBox.Host\ToolBox.Host.csproj" />
+    <!-- #190 contract test: Chat's own DTOs and SSE reader against the real host. Test project only; src/ToolBox.Chat may not reference Host. -->
+    <ProjectReference Include="..\..\src\ToolBox.Chat\ToolBox.Chat.csproj" />
   </ItemGroup>
 
 </Project>
