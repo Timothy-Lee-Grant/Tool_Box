@@ -138,16 +138,17 @@ public sealed class ChatEngineTests
     }
 
     [Fact]
-    public async Task The_prompt_sent_to_the_model_ends_with_the_post_history_instruction_after_the_user_message()
+    public async Task The_prompt_sent_to_the_model_ends_with_the_user_message_preceded_by_the_post_history_instruction()
     {
         using var rig = new Rig();
         await rig.Send("hello Juniper");
 
         var prompt = rig.Clients.Prompts.Single();
         Assert.Equal(ChatRole.System, prompt[0].Role);
-        Assert.Equal("hello Juniper", prompt[^2].Text);
-        Assert.Equal(ChatRole.System, prompt[^1].Role);
-        Assert.Contains("No emojis", prompt[^1].Text);
+        Assert.Equal(ChatRole.User, prompt[^1].Role);
+        Assert.Equal("hello Juniper", prompt[^1].Text);
+        Assert.Equal(ChatRole.System, prompt[^2].Role);
+        Assert.Contains("No emojis", prompt[^2].Text);
     }
 
     [Fact]
@@ -458,6 +459,9 @@ public sealed class ChatEngineTests
         Assert.Equal("second try", saved[1].Text);
         // the retry's prompt contained the user message exactly once
         Assert.Single(rig.Clients.Prompts[^1], m => m.Role == ChatRole.User && m.Text == "hi");
+        // and the user turn is last, with the post-history instruction just before it
+        Assert.Equal(ChatRole.User, rig.Clients.Prompts[^1][^1].Role);
+        Assert.Equal(ChatRole.System, rig.Clients.Prompts[^1][^2].Role);
     }
 
     [Fact]
