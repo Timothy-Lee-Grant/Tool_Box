@@ -51,6 +51,10 @@ public sealed class ComposeStack : IAsyncDisposable
         return $"http://localhost:{port}";
     }
 
+    /// <summary>Runs a command inside the running toolbox container (<c>docker compose exec -T</c>); a non-zero exit throws.</summary>
+    public Task<string> ExecAsync(params string[] command) =>
+        RunAsync(TimeSpan.FromSeconds(30), ["exec", "-T", "toolbox", .. command]);
+
     public async ValueTask DisposeAsync() => await TryAsync("down", "-v", "--remove-orphans");
 
     private async Task<string> TryAsync(params string[] args)
