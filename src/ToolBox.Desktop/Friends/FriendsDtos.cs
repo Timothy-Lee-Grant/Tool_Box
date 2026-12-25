@@ -19,4 +19,18 @@ public sealed record CharactersDto(List<CharacterDto>? Items, List<string>? Warn
 /// <summary>A model profile. <see cref="Pulled"/> is null when Ollama could not be asked.</summary>
 public sealed record ModelProfileDto(string Id, string? Provider, string? Model, bool? Pulled);
 
-public sealed record ModelsDto(List<ModelProfileDto>? Profiles, List<string>? Installed, string? Ollama, List<string>? Warnings);
+public sealed record ModelsDto(List<ModelProfileDto>? Profiles, List<string>? Installed, string? Ollama, List<string>? Warnings)
+{
+    /// <summary>Each profile's own JSON by id (no <c>pulled</c>), filled by the client for the profile editor; never on the wire.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyDictionary<string, string>? RawById { get; init; }
+}
+
+/// <summary>A saved character: its JSON as the host returned it, and whether the host created it (201) or replaced one (200).</summary>
+public sealed record SavedCharacter(System.Text.Json.Nodes.JsonObject Character, bool Created);
+
+/// <summary>A card field the import could not keep, for example <c>data.extensions.foo</c> with the reason.</summary>
+public sealed record DroppedFieldDto(string? Path, string? Reason);
+
+/// <summary><c>POST /friends/characters/import</c>: the new character and what was dropped from the card.</summary>
+public sealed record ImportResultDto(CharacterDto? Character, List<DroppedFieldDto>? Dropped, List<string>? Warnings);

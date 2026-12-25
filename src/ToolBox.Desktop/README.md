@@ -7,7 +7,7 @@ The Avalonia 12 desktop GUI: a control center for the background host. **It refe
 | `Connection/` | Finds the host through `host.json`, checks every URL is loopback, reads the admin token per request, calls the admin API and returns result types; starts the host (`HostLauncher`) | ADR-027, ADR-029 |
 | `Home/` | The home page: one row per toolset, live on/off switches, the connection banner, polling `/status` every 2 s while visible | ADR-028 |
 | `Pages/` | Per-toolset pages via a registry with a generic fallback; settings editor; the RAG "coming soon" stub | #139 |
-| `Friends/` | The AI Friends page (status, characters, models, Start chat, Copy) and its Friends-only client with Desktop's own DTOs | #191 |
+| `Friends/` | The AI Friends page (status, characters, models, Start chat, Copy), the character editor (form, trust, import), the model profile JSON editor, and its Friends-only client with Desktop's own DTOs | #191 |
 | `Friends/Launch/` | Finds `toolbox-chat` and opens Terminal.app on a validated command (macOS); shows the command elsewhere | ADR-039 |
 | `Tray/` | Tray icon, close-to-tray, single instance (lock file + named pipe) | ADR-030 |
 | `Assets/` | Icons | |

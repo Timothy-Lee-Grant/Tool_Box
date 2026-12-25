@@ -64,6 +64,40 @@ public sealed class FriendsContractTests
                 if (hostAccepts) Assert.IsType<AdminJson>(await admin.SendJsonAsync(HttpMethod.Delete, $"friends/characters/{id}", null, Ct));
             }
 
+            // Step 3: the write calls, with their real shapes.
+            Assert.False((await friends.CharacterExistsAsync("contract-new", Ct)).Value); // 404 unknown-character means free
+            var charBody = new System.Text.Json.Nodes.JsonObject { ["name"] = "Contract New", ["description"] = "d", ["tags"] = new System.Text.Json.Nodes.JsonArray("a") };
+            var saved = await friends.SaveCharacterAsync("contract-new", charBody, Ct);
+            Assert.True(saved.Ok, saved.Error);
+            Assert.True(saved.Value!.Created);
+            Assert.True((await friends.CharacterExistsAsync("contract-new", Ct)).Value);
+            var again = await friends.SaveCharacterAsync("contract-new", charBody, Ct);
+            Assert.False(again.Value!.Created); // 200: replaced, which the editor reports
+            var loaded = await friends.GetCharacterAsync("contract-new", Ct);
+            Assert.True(loaded.Ok, loaded.Error);
+            Assert.Equal("Contract New", loaded.Value!["name"]!.GetValue<string>());
+            Assert.Equal("authored", loaded.Value["provenance"]!.GetValue<string>());
+
+            var card = JsonDocument.Parse("""{"spec":"chara_card_v3","spec_version":"3.0","data":{"name":"Contract Card","description":"x","personality":"","scenario":"","first_mes":"hi","mes_example":"","extensions":{"zzz":1}}}""").RootElement.Clone();
+            var imported = await friends.ImportAsync(card, Ct);
+            Assert.True(imported.Ok, imported.Error);
+            string importedId = imported.Value!.Character!.Id;
+            Assert.True(imported.Value.Character.IsImported);
+            var trusted = await friends.SetTrustAsync(importedId, "desktop", Ct);
+            Assert.True(trusted.Ok, trusted.Error);
+            Assert.Equal("desktop", trusted.Value!["trustedBy"]!.GetValue<string>());
+            Assert.True((await friends.SetTrustAsync(importedId, null, Ct)).Ok);
+
+            var profile = JsonDocument.Parse("""{"provider":"ollama","model":"contract:1b","options":{"numCtx":2048},"keepAlive":"1m"}""").RootElement.Clone();
+            Assert.True((await friends.SaveModelAsync("contract-model", profile, Ct)).Ok);
+            var listed = await friends.ListModelsAsync(Ct);
+            Assert.Contains("contract-model", listed.Value!.RawById!.Keys);
+            Assert.DoesNotContain("pulled", listed.Value.RawById["contract-model"]);
+            Assert.True((await friends.DeleteModelAsync("contract-model", Ct)).Ok);
+
+            Assert.IsType<AdminJson>(await admin.SendJsonAsync(HttpMethod.Delete, "friends/characters/contract-new", null, Ct));
+            Assert.IsType<AdminJson>(await admin.SendJsonAsync(HttpMethod.Delete, $"friends/characters/{importedId}", null, Ct));
+
             Assert.IsType<AdminAccepted>(await admin.ShutdownAsync(Ct));
             await host.WaitForExitAsync(TimeSpan.FromSeconds(30));
         }

@@ -36,6 +36,54 @@
             </ListBox.ItemTemplate>
           </ListBox>
 
+
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Name="NewCharacterButton" Content="New character" Command="{Binding NewCharacterCommand}" />
+            <Button Name="EditCharacterButton" Content="Edit" Command="{Binding EditCharacterCommand}" />
+            <Button Name="ImportButton" Content="Import card…" Command="{Binding ImportCommand}" />
+          </StackPanel>
+          <TextBlock Name="ImportMessageText" Text="{Binding ImportMessage}" IsVisible="{Binding HasImportMessage}" TextWrapping="Wrap" />
+          <ItemsControl Name="DroppedList" ItemsSource="{Binding DroppedFields}" IsVisible="{Binding HasDroppedFields}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" FontSize="11" Opacity="0.8" TextWrapping="Wrap" /></DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <Border Name="CharacterEditorPanel" DataContext="{Binding CharacterEditor}" x:DataType="f:CharacterEditorViewModel" IsVisible="{Binding IsOpen}"
+                  BorderBrush="#555" BorderThickness="1" CornerRadius="4" Padding="8">
+            <StackPanel Spacing="6">
+              <TextBlock Name="EditorIdText" Text="{Binding IdText}" FontWeight="SemiBold" />
+              <TextBlock Name="EditorProvenanceText" Text="{Binding ProvenanceText}" FontSize="11" Opacity="0.7" />
+              <TextBlock Text="Name" /><TextBox Name="EditorName" Text="{Binding Name}" />
+              <TextBlock Text="Description" /><TextBox Name="EditorDescription" Text="{Binding Description}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="50" />
+              <TextBlock Text="Personality" /><TextBox Name="EditorPersonality" Text="{Binding Personality}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" />
+              <TextBlock Text="Scenario" /><TextBox Name="EditorScenario" Text="{Binding Scenario}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="50" />
+              <TextBlock Text="Greeting" /><TextBox Name="EditorGreeting" Text="{Binding Greeting}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="50" />
+              <TextBlock Text="Example dialogue (one turn per line: user: … or assistant: …)" /><TextBox Name="EditorExamples" Text="{Binding ExampleDialogue}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" />
+              <TextBlock Text="System template (optional)" /><TextBox Name="EditorSystemTemplate" Text="{Binding SystemTemplate}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="50" />
+              <TextBlock Text="Post-history instruction (optional)" /><TextBox Name="EditorPostHistory" Text="{Binding PostHistory}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="50" />
+              <TextBlock Text="Default model profile id (optional)" /><TextBox Name="EditorDefaultModel" Text="{Binding DefaultModelId}" />
+              <TextBlock Text="Tags (comma-separated)" /><TextBox Name="EditorTags" Text="{Binding Tags}" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Name="EditorSaveButton" Content="Save" Command="{Binding SaveCommand}" />
+                <Button Name="EditorCancelButton" Content="Close" Command="{Binding CancelCommand}" />
+              </StackPanel>
+              <TextBlock Name="EditorMessageText" Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap" />
+
+              <StackPanel Name="TrustPanel" Spacing="4" IsVisible="{Binding ShowTrust}">
+                <TextBlock Name="TrustStateText" Text="{Binding TrustText}" TextWrapping="Wrap" />
+                <Button Name="TrustRequestButton" Content="{Binding TrustButtonText}" Command="{Binding RequestTrustCommand}" IsVisible="{Binding TrustRequestVisible}" HorizontalAlignment="Left" />
+                <StackPanel IsVisible="{Binding TrustPending}" Spacing="4">
+                  <TextBlock Name="TrustConfirmText" Text="{Binding TrustConfirmText}" Foreground="#E0A96C" TextWrapping="Wrap" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Name="TrustConfirmButton" Content="Yes, change trust" Command="{Binding ConfirmTrustCommand}" />
+                    <Button Name="TrustCancelButton" Content="Cancel" Command="{Binding CancelTrustCommand}" />
+                  </StackPanel>
+                </StackPanel>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
           <TextBlock Text="Model" FontWeight="SemiBold" Margin="0,8,0,0" />
           <ComboBox Name="ModelBox" ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel, Mode=TwoWay}" MinWidth="320">
             <ComboBox.ItemTemplate>
@@ -45,6 +93,32 @@
             </ComboBox.ItemTemplate>
           </ComboBox>
           <TextBlock Name="ModelWarningText" Text="{Binding ModelWarning}" IsVisible="{Binding HasModelWarning}" Foreground="#E0A96C" TextWrapping="Wrap" />
+
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Name="NewModelButton" Content="New profile" Command="{Binding NewModelCommand}" />
+            <Button Name="EditModelButton" Content="Edit profile (JSON)" Command="{Binding EditModelCommand}" />
+          </StackPanel>
+          <Border Name="ModelEditorPanel" DataContext="{Binding ModelEditor}" x:DataType="f:ModelEditorViewModel" IsVisible="{Binding IsOpen}"
+                  BorderBrush="#555" BorderThickness="1" CornerRadius="4" Padding="8">
+            <StackPanel Spacing="6">
+              <TextBlock Text="Profile id" />
+              <TextBox Name="ModelIdBox" Text="{Binding ProfileId}" IsEnabled="{Binding IdIsEditable}" />
+              <TextBox Name="ModelJsonBox" Text="{Binding Json}" AcceptsReturn="True" TextWrapping="NoWrap" MinHeight="120" FontFamily="Consolas,Menlo,monospace" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Name="ModelSaveButton" Content="Save" Command="{Binding SaveCommand}" />
+                <Button Name="ModelCloseButton" Content="Close" Command="{Binding CancelCommand}" />
+                <Button Name="ModelDeleteButton" Content="Delete…" Command="{Binding RequestDeleteCommand}" IsVisible="{Binding DeleteRequestVisible}" />
+              </StackPanel>
+              <StackPanel IsVisible="{Binding DeletePending}" Spacing="4">
+                <TextBlock Name="ModelDeleteConfirmText" Text="{Binding DeleteConfirmText}" Foreground="#E0A96C" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button Name="ModelDeleteConfirmButton" Content="Yes, delete" Command="{Binding ConfirmDeleteCommand}" />
+                  <Button Name="ModelDeleteCancelButton" Content="Cancel" Command="{Binding CancelDeleteCommand}" />
+                </StackPanel>
+              </StackPanel>
+              <TextBlock Name="ModelMessageText" Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
 
           <Button Name="StartChatButton" Content="Start chat" Command="{Binding StartChatCommand}" IsEnabled="{Binding CanStartChat}" HorizontalAlignment="Left" Margin="0,8,0,0" />
           <TextBlock Name="StatusText" Text="{Binding Status}" IsVisible="{Binding HasStatus}" Opacity="0.85" />
