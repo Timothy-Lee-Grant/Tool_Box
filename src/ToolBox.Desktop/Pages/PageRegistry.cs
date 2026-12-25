@@ -1,3 +1,4 @@
+using ToolBox.Desktop.Friends;
 using ToolBox.Desktop.Home;
 
 namespace ToolBox.Desktop.Pages;
@@ -14,7 +15,24 @@ public sealed class PageRegistry
 
     private readonly Dictionary<string, Func<ToolsetRowViewModel?, PageContext, PageViewModel>> _pages = new(StringComparer.Ordinal);
 
-    public PageRegistry() => Register(RagId, (_, ctx) => new RagComingSoonPageViewModel(ctx.Back));
+    /// <summary>The toolset id of AI Friends, which has its own page instead of the generic one.</summary>
+    public const string FriendsId = "friends";
+
+    public PageRegistry() : this(null) { }
+
+    /// <param name="friendsServices">What the Friends page uses from the machine; tests pass fakes. Null means the real ones.</param>
+    public PageRegistry(FriendsPageServices? friendsServices)
+    {
+        Register(RagId, (_, ctx) => new RagComingSoonPageViewModel(ctx.Back));
+        // The real services are built when the page opens, so a window that never opens it never reads the environment.
+        Register(FriendsId, (row, ctx) =>
+        {
+            if (row is null) throw new ArgumentException("The friends page needs its toolset row.", nameof(row));
+            var page = new FriendsPageViewModel(row, ctx, friendsServices ?? FriendsPageServices.CreateDefault());
+            _ = page.RefreshAsync(); // load on open; there is no timer
+            return page;
+        });
+    }
 
     public void Register(string id, Func<ToolsetRowViewModel?, PageContext, PageViewModel> factory) => _pages[id] = factory;
 

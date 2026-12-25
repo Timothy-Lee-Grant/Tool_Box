@@ -1,0 +1,62 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:f="using:ToolBox.Desktop.Friends"
+             x:Class="ToolBox.Desktop.Friends.FriendsPageView"
+             x:DataType="f:FriendsPageViewModel">
+  <DockPanel Margin="12">
+    <Button DockPanel.Dock="Top" Name="BackButton" Content="← Back" Command="{Binding BackCommand}" HorizontalAlignment="Left" />
+    <ScrollViewer>
+      <StackPanel Spacing="8" Margin="0,8,0,0">
+        <TextBlock Name="PageTitle" Text="{Binding Title}" FontSize="20" FontWeight="SemiBold" />
+        <TextBlock Name="OffText" Text="{Binding ToolsetOffText}" IsVisible="{Binding ToolsetOff}" Foreground="#E0A96C" TextWrapping="Wrap" />
+        <TextBlock Name="RemoteNoticeText" Text="{Binding RemoteNotice}" IsVisible="{Binding HasRemoteNotice}" Foreground="#E0A96C" TextWrapping="Wrap" />
+        <TextBlock Name="ErrorText" Text="{Binding Error}" IsVisible="{Binding HasError}" Foreground="#E06C6C" TextWrapping="Wrap" />
+
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Name="RefreshButton" Content="Refresh" Command="{Binding RefreshCommand}" />
+          <Button Name="RecheckButton" Content="Recheck Ollama" Command="{Binding RecheckCommand}" />
+          <TextBlock Name="LlmText" Text="{Binding LlmText}" VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Name="LoadWarningText" Text="{Binding LoadWarning}" IsVisible="{Binding HasLoadWarning}" Opacity="0.8" TextWrapping="Wrap" />
+
+        <StackPanel Spacing="8" IsVisible="{Binding ShowContent}">
+          <TextBlock Text="Characters" FontWeight="SemiBold" Margin="0,8,0,0" />
+          <ListBox Name="CharacterList" ItemsSource="{Binding Characters}" SelectedItem="{Binding SelectedCharacter, Mode=TwoWay}" MaxHeight="220">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="f:CharacterItem">
+                <StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding Marker}" FontSize="11" Opacity="0.7" VerticalAlignment="Center" />
+                  </StackPanel>
+                  <TextBlock Text="{Binding Description}" Opacity="0.8" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding DefaultModelText}" FontSize="11" Opacity="0.7" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+
+          <TextBlock Text="Model" FontWeight="SemiBold" Margin="0,8,0,0" />
+          <ComboBox Name="ModelBox" ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel, Mode=TwoWay}" MinWidth="320">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="f:ModelItem">
+                <TextBlock Text="{Binding Display}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <TextBlock Name="ModelWarningText" Text="{Binding ModelWarning}" IsVisible="{Binding HasModelWarning}" Foreground="#E0A96C" TextWrapping="Wrap" />
+
+          <Button Name="StartChatButton" Content="Start chat" Command="{Binding StartChatCommand}" IsEnabled="{Binding CanStartChat}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+          <TextBlock Name="StatusText" Text="{Binding Status}" IsVisible="{Binding HasStatus}" Opacity="0.85" />
+
+          <StackPanel Spacing="4" IsVisible="{Binding HasCommand}">
+            <TextBlock Name="CommandNoteText" Text="{Binding CommandNote}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding CommandShell, StringFormat='Run this in {0}:'}" FontSize="11" Opacity="0.7" />
+            <TextBox Name="CommandBox" Text="{Binding CommandText, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas,Menlo,monospace" />
+            <Button Name="CopyButton" Content="Copy" Command="{Binding CopyCommand}" HorizontalAlignment="Left" />
+          </StackPanel>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>
