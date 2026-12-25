@@ -13,6 +13,7 @@ Shared plumbing used by the Host, every toolset and the GUI. **It must never ref
 | `Health/` | Component status for `/health` |
 | `Logging/` | stderr-only logging setup (ADR-004: stdout belongs to MCP over stdio) |
 | `OutputLimiter.cs` | Caps text tool output so no tool can flood an agent |
+| `ImageBounds.cs` | The image version of the limiter: picks a capped output size, and renders through a callback with a byte cap, shrink-and-retry and one overall deadline (no native image library in Core) |
 | `ServerInfo*.cs` | Version and identity reported by `server_info` and `/health` |
 
 Changes to `Admin/`, `Ports/` and `Instance/` are High tier (CODEOWNERS).
