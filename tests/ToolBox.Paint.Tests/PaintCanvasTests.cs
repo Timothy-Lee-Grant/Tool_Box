@@ -25,6 +25,27 @@ public class PaintCanvasTests
         c.AddStroke(StrokeKind.Path, [new(0, 0), new(x, 5)], "#112233");
 
     [Fact]
+    public void Points_slightly_outside_the_canvas_are_accepted_but_far_ones_refused()
+    {
+        var (c, _) = Make();
+        Assert.True(c.AddStroke(StrokeKind.Path, [new(-500, -500), new(1500, 1500)], "#112233").Succeeded);
+        Assert.False(c.AddStroke(StrokeKind.Path, [new(-501, 0), new(10, 10)], "#112233").Succeeded);
+        Assert.False(c.AddStroke(StrokeKind.Path, [new(0, 0), new(1501, 10)], "#112233").Succeeded);
+    }
+
+    [Fact]
+    public void A_single_point_is_stored_as_a_dab()
+    {
+        var (c, _) = Make();
+        Assert.True(c.AddStroke(StrokeKind.Path, [new(10, 20)], "#112233", 1, 9).Succeeded);
+        var stroke = Assert.Single(c.Snapshot().Strokes);
+        Assert.Equal(9, stroke.Width);
+        Assert.Equal(2, stroke.Points.Count);
+        Assert.Equal(stroke.Points[0], stroke.Points[1]);
+        Assert.False(c.AddStroke(StrokeKind.Path, [], "#112233").Succeeded);
+    }
+
+    [Fact]
     public void Logical_height_follows_the_settings_aspect_ratio()
     {
         Assert.Equal(1000, Make().Canvas.Snapshot().Height);
@@ -91,10 +112,10 @@ public class PaintCanvasTests
     public void Coordinate_errors_are_reported_together_and_capped_at_five()
     {
         var (c, _) = Make();
-        var pts = Enumerable.Range(0, 9).Select(i => new PaintPoint(1200 + i, 0)).ToList();
+        var pts = Enumerable.Range(0, 9).Select(i => new PaintPoint(1600 + i, 0)).ToList();
         var r = c.AddStroke(StrokeKind.Path, pts, "#000000");
         Assert.False(r.Succeeded);
-        Assert.Contains("point 1 (x=1200", r.Message);
+        Assert.Contains("point 1 (x=1600", r.Message);
         Assert.Contains("point 5 ", r.Message);
         Assert.DoesNotContain("point 6 ", r.Message);
     }
@@ -110,8 +131,8 @@ public class PaintCanvasTests
     public void Y_is_checked_against_the_canvas_height()
     {
         var (c, _) = Make("""{"canvasWidth":1920,"canvasHeight":1080}""");
-        Assert.True(c.AddStroke(StrokeKind.Rect, [new(0, 0), new(10, 562)], "#000000").Succeeded);
-        Assert.False(c.AddStroke(StrokeKind.Rect, [new(0, 0), new(10, 563)], "#000000").Succeeded);
+        Assert.True(c.AddStroke(StrokeKind.Rect, [new(0, 0), new(10, 843)], "#000000").Succeeded);
+        Assert.False(c.AddStroke(StrokeKind.Rect, [new(0, 0), new(10, 844)], "#000000").Succeeded);
     }
 
     [Fact]
@@ -128,7 +149,7 @@ public class PaintCanvasTests
     public void Wrong_point_counts_per_kind_are_refused()
     {
         var (c, _) = Make();
-        Assert.False(c.AddStroke(StrokeKind.Path, [new(0, 0)], "#000000").Succeeded);
+        Assert.False(c.AddStroke(StrokeKind.Path, [], "#000000").Succeeded);
         Assert.False(c.AddStroke(StrokeKind.Rect, [new(0, 0)], "#000000").Succeeded);
         Assert.False(c.AddStroke(StrokeKind.Gradient, [new(0, 0), new(1, 1), new(2, 2)], "#000000", color2: "#FFFFFF").Succeeded);
         Assert.False(c.AddStroke(StrokeKind.Gradient, [new(0, 0), new(1, 1)], "#000000").Succeeded);
