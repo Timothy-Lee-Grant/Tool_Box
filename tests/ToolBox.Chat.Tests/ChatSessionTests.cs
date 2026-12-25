@@ -207,6 +207,26 @@ public sealed class ChatSessionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_dropped_reply_does_not_make_a_normal_quit_exit_non_zero_in_a_terminal()
+    {
+        _console.IsInputRedirected = false;
+        _host.Send = async c =>
+        {
+            await FakeFriendsHost.StartSse(c);
+            await FakeFriendsHost.Frame(c, "token", """{"text":"lost"}""");
+        };
+        _host.GetConversation = c => FakeFriendsHost.Json(c, 200, FakeFriendsHost.Page(
+            [FakeFriendsHost.Msg("g1", "assistant", "Hello there"), FakeFriendsHost.Msg("u1", "user", "hi"), FakeFriendsHost.Msg("a2", "assistant", "lost it", interrupted: true)]));
+        var run = await StartSession();
+        _console.Type("hi");
+        await _console.WaitForAsync("saved, marked as interrupted");
+
+        _console.Type("/quit");
+
+        Assert.Equal(0, await run.WaitAsync(TimeSpan.FromSeconds(20)));
+    }
+
+    [Fact]
     public async Task A_dropped_stream_whose_reply_is_not_in_the_history_says_so()
     {
         _host.Send = async c =>

@@ -22,6 +22,9 @@ public sealed class ChatSession(FriendsApi api, IChatConsole console, Action<int
     private bool _hasMore;
     private int _exitCode;
 
+    // A lost connection is only a non-zero exit for non-interactive runs; a person at a terminal who quits normally gets 0.
+    private int ExitCode => console.IsInputRedirected ? _exitCode : 0;
+
     private volatile bool _replying, _cancelAsked, _quit;
     private CancellationTokenSource? _streamCts;
 
@@ -49,7 +52,7 @@ public sealed class ChatSession(FriendsApi api, IChatConsole console, Action<int
 
     private void OnInterrupt()
     {
-        if (!_replying) { console.WriteLine(); _quit = true; _exit(_exitCode); return; }
+        if (!_replying) { console.WriteLine(); _quit = true; _exit(ExitCode); return; }
         if (!_cancelAsked)
         {
             _cancelAsked = true;
@@ -58,7 +61,7 @@ public sealed class ChatSession(FriendsApi api, IChatConsole console, Action<int
         }
         _quit = true;
         Cancel(_streamCts);
-        _exit(_exitCode);
+        _exit(ExitCode);
     }
 
     private async Task CancelRemoteAsync()
@@ -202,7 +205,7 @@ public sealed class ChatSession(FriendsApi api, IChatConsole console, Action<int
             }
             if (_exitCode != 0 && console.IsInputRedirected) break;
         }
-        return _exitCode;
+        return ExitCode;
     }
 
     /// <summary>False means quit.</summary>

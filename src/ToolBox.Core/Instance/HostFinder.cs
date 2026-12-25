@@ -24,14 +24,14 @@ public sealed class HostFinder
     {
         HostInfo? info = HostInfoFile.TryRead(_directory);
         if (info is null)
-            return new HostNotRunning($"No {HostInfoFile.FileName} in {_directory}.");
+            return new HostNotRunning(HostNotRunningReason.NoFile, $"No {HostInfoFile.FileName} in {_directory}.");
 
         // Validate BEFORE any request: a tampered file must not make us connect (or send a token) anywhere else.
         if (!LoopbackUrl.TryParse(info.McpUrl, out Uri? mcp) || !LoopbackUrl.TryParse(info.AdminUrl, out Uri? admin))
-            return new HostNotRunning($"{HostInfoFile.FileName} lists a URL that is not a loopback address; ignored.");
+            return new HostNotRunning(HostNotRunningReason.NotLoopback, $"{HostInfoFile.FileName} lists a URL that is not a loopback address; ignored.");
 
         if (!await _probe(info))
-            return new HostNotRunning($"{HostInfoFile.FileName} exists but the host did not answer /health (stale file or still starting).");
+            return new HostNotRunning(HostNotRunningReason.NoAnswer, $"{HostInfoFile.FileName} exists but the host did not answer /health (stale file or still starting).");
 
         return new HostRunning(info, mcp, admin);
     }

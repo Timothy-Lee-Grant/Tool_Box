@@ -87,4 +87,18 @@ public sealed class ConnectionTests : IDisposable
         File.WriteAllText(TokenPath, "   \n");
         Assert.Equal(ExitCodes.HostUnreachable, (await Fails(Env())).Code);
     }
+
+    [Fact]
+    public async Task The_tamper_message_follows_the_typed_kind_not_the_wording_of_the_reason()
+    {
+        WriteHost(admin: "http://evil.example:5001");
+        var tampered = await Fails(Env());
+        Assert.Contains("isn't on this computer", tampered.Message);
+
+        // A stale host.json whose reason text happens to mention "loopback" must still get the plain hint.
+        WriteHost();
+        var stale = await Fails(Env(), _ => Task.FromResult(false));
+        Assert.Contains("isn't running", stale.Message);
+        Assert.DoesNotContain("isn't on this computer", stale.Message);
+    }
 }
