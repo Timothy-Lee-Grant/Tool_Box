@@ -30,12 +30,12 @@ public sealed class AvaloniaClipboardService : IClipboardService
 }
 
 /// <summary>What the page needs from the machine, so tests supply fakes and never start a process.</summary>
-public sealed record FriendsPageServices(Func<ChatTool> ResolveTool, IChatLauncher Launcher, ILaunchEnvironment Environment, IClipboardService Clipboard)
+public sealed record FriendsPageServices(Func<ChatTool> ResolveTool, IChatLauncher Launcher, ILaunchEnvironment Environment, IClipboardService Clipboard, IFilePicker? FilePicker = null)
 {
     public static FriendsPageServices CreateDefault()
     {
         var env = new SystemLaunchEnvironment();
-        return new FriendsPageServices(() => ChatToolResolver.Resolve(env), new MacTerminalLauncher(env, new SystemProcessRunner()), env, new AvaloniaClipboardService());
+        return new FriendsPageServices(() => ChatToolResolver.Resolve(env), new MacTerminalLauncher(env, new SystemProcessRunner()), env, new AvaloniaClipboardService(), new AvaloniaFilePicker());
     }
 }
 
@@ -72,9 +72,12 @@ public sealed class FriendsPageViewModel : PageViewModel
     private readonly PageContext _context;
     private readonly FriendsPageServices _services;
     private int _loadId;
-    private bool _loading, _toolsetOff, _starting;
+    private bool _loading, _toolsetOff, _starting, _importing;
     private string _llm = "", _status = "", _error = "", _commandText = "", _commandNote = "", _loadWarning = "";
     private CharacterItem? _character;
+    private string? _pendingSelect;
+    private IReadOnlyDictionary<string, string>? _rawModels;
+    private string _importMessage = "";
     private ModelItem? _model;
 
     public FriendsPageViewModel(ToolsetRowViewModel row, PageContext context, FriendsPageServices services) : base(row.Name.Length > 0 ? row.Name : row.Id, context.Back)
@@ -86,8 +89,30 @@ public sealed class FriendsPageViewModel : PageViewModel
         RecheckCommand = new RelayCommand(() => _ = RecheckAsync(), () => !_loading && !_toolsetOff);
         StartChatCommand = new RelayCommand(() => _ = StartChatAsync(), () => CanStartChat);
         CopyCommand = new RelayCommand(() => _ = CopyAsync(), () => HasCommand);
+        var editors = new EditorContext(ct => ConnectQuietAsync(ct), SetOff, async select => { _pendingSelect = select; await RefreshAsync(); });
+        CharacterEditor = new CharacterEditorViewModel(editors);
+        ModelEditor = new ModelEditorViewModel(editors);
+        NewCharacterCommand = new RelayCommand(() => CharacterEditor.OpenNew(), () => !_toolsetOff);
+        EditCharacterCommand = new RelayCommand(() => _ = CharacterEditor.OpenAsync(_character!.Id), () => !_toolsetOff && _character is not null);
+        ImportCommand = new RelayCommand(() => _ = ImportAsync(), () => !_toolsetOff && !_importing);
+        NewModelCommand = new RelayCommand(() => ModelEditor.OpenNew(), () => !_toolsetOff);
+        EditModelCommand = new RelayCommand(() => ModelEditor.OpenExisting(_model!, _rawModels), () => !_toolsetOff && _model is not null);
         row.PropertyChanged += OnRowChanged;
     }
+
+    public CharacterEditorViewModel CharacterEditor { get; }
+    public ModelEditorViewModel ModelEditor { get; }
+    public RelayCommand NewCharacterCommand { get; }
+    public RelayCommand EditCharacterCommand { get; }
+    public RelayCommand ImportCommand { get; }
+    public RelayCommand NewModelCommand { get; }
+    public RelayCommand EditModelCommand { get; }
+
+    /// <summary>What the last import did, including which card fields were dropped.</summary>
+    public string ImportMessage { get => _importMessage; private set { if (Set(ref _importMessage, value)) Raise(nameof(HasImportMessage)); } }
+    public bool HasImportMessage => _importMessage.Length > 0;
+    public ObservableCollection<string> DroppedFields { get; } = [];
+    public bool HasDroppedFields => DroppedFields.Count > 0;
 
     public ToolsetRowViewModel Row { get; }
     public override string? ToolsetId => Row.Id;
@@ -175,6 +200,11 @@ public sealed class FriendsPageViewModel : PageViewModel
     {
         Raise(nameof(CanStartChat));
         StartChatCommand.RaiseCanExecuteChanged();
+        NewCharacterCommand.RaiseCanExecuteChanged();
+        EditCharacterCommand.RaiseCanExecuteChanged();
+        ImportCommand.RaiseCanExecuteChanged();
+        NewModelCommand.RaiseCanExecuteChanged();
+        EditModelCommand.RaiseCanExecuteChanged();
         RefreshCommand.RaiseCanExecuteChanged();
         RecheckCommand.RaiseCanExecuteChanged();
     }
@@ -186,6 +216,13 @@ public sealed class FriendsPageViewModel : PageViewModel
         if (conn is HostConnected c) return new FriendsClient(c.Client);
         Error = "Tool_Box is not running.";
         return null;
+    }
+
+    /// <summary>Like <see cref="ConnectAsync"/> but leaves the page's error line alone: the editors show their own messages.</summary>
+    private async Task<FriendsClient?> ConnectQuietAsync(CancellationToken ct)
+    {
+        if (_context.Connection is null) return null;
+        return await _context.Connection.ConnectAsync(ct) is HostConnected c ? new FriendsClient(c.Client) : null;
     }
 
     /// <summary>Loads status, characters and models once. Selections are kept by id; one that no longer exists is cleared.</summary>
@@ -213,7 +250,9 @@ public sealed class FriendsPageViewModel : PageViewModel
             if (characters.ToolsetOff || models.ToolsetOff) { SetOff(); return; }
             if (characters.Error is not null || models.Error is not null) { Error = characters.Error ?? models.Error!; return; }
 
-            string? keepCharacter = _character?.Id, keepModel = _model?.Id;
+            string? keepCharacter = _pendingSelect ?? _character?.Id, keepModel = _model?.Id;
+            _pendingSelect = null;
+            _rawModels = models.Value!.RawById;
             Replace(Models, (models.Value!.Profiles ?? []).Select(p => new ModelItem(p)));
             Replace(Characters, (characters.Value!.Items ?? []).Select(c => new CharacterItem(c)));
             int warnings = (characters.Value.Warnings?.Count ?? 0) + (models.Value.Warnings?.Count ?? 0);
@@ -226,6 +265,7 @@ public sealed class FriendsPageViewModel : PageViewModel
             Raise(nameof(SelectedModel));
             Raise(nameof(ModelWarning));
             Raise(nameof(HasModelWarning));
+            RaiseStates();
             if (keepCharacter is not null && _character is null) Status = "The selected character is no longer there.";
             else if (keepModel is not null && _model is null) Status = "The selected model is no longer there.";
         }
@@ -244,9 +284,13 @@ public sealed class FriendsPageViewModel : PageViewModel
         Models.Clear();
         _character = null;
         _model = null;
+        _rawModels = null;
         Raise(nameof(SelectedCharacter));
         Raise(nameof(SelectedModel));
         LlmText = "";
+        CharacterEditor.Close();
+        ModelEditor.Close();
+        RaiseStates();
     }
 
     private static void Replace<T>(ObservableCollection<T> target, IEnumerable<T> items)
@@ -308,6 +352,62 @@ public sealed class FriendsPageViewModel : PageViewModel
         finally
         {
             _starting = false;
+            RaiseStates();
+        }
+    }
+
+    /// <summary>
+    /// Imports a character card: the file's size is checked against the host's 1 MiB cap before it is read, the text must be
+    /// JSON, and the host's list of dropped fields is shown. The new character is selected afterwards.
+    /// </summary>
+    public async Task ImportAsync(CancellationToken ct = default)
+    {
+        if (_importing || _toolsetOff) return;
+        ImportMessage = "";
+        DroppedFields.Clear();
+        Raise(nameof(HasDroppedFields));
+        _importing = true;
+        RaiseStates();
+        try
+        {
+            if (_services.FilePicker is not { } picker) { ImportMessage = "No file dialog is available here."; return; }
+            PickedFile? file = await picker.PickCardAsync(ct);
+            if (file is null) return; // cancelled
+            if (file.Size > FriendsLimits.ImportBytes)
+            {
+                ImportMessage = $"{file.Name} is larger than 1 MiB, so it was not read. The host would refuse it too.";
+                return;
+            }
+
+            JsonElement card;
+            try
+            {
+                using JsonDocument doc = JsonDocument.Parse(await file.ReadTextAsync(ct));
+                card = doc.RootElement.Clone();
+            }
+            catch (JsonException) { ImportMessage = $"{file.Name} is not valid JSON."; return; }
+            catch (InvalidDataException) { ImportMessage = $"{file.Name} is larger than 1 MiB."; return; }
+
+            FriendsClient? client = await ConnectQuietAsync(ct);
+            if (client is null) { ImportMessage = "Not connected to Tool_Box."; return; }
+            var result = await client.ImportAsync(card, ct);
+            if (result.ToolsetOff) { SetOff(); return; }
+            if (result.Error is not null) { ImportMessage = result.Error; return; }
+
+            var imported = result.Value!.Character!;
+            foreach (DroppedFieldDto d in result.Value.Dropped ?? []) DroppedFields.Add(string.IsNullOrEmpty(d.Reason) ? $"{d.Path}" : $"{d.Path}: {d.Reason}");
+            Raise(nameof(HasDroppedFields));
+            ImportMessage = DroppedFields.Count == 0
+                ? $"Imported \"{imported.Name}\" as {imported.Id}. Not trusted until you trust it."
+                : $"Imported \"{imported.Name}\" as {imported.Id}. Not trusted until you trust it. {DroppedFields.Count} card field(s) were dropped:";
+            _pendingSelect = imported.Id;
+            await RefreshAsync(ct);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { ImportMessage = $"Couldn't import: {ex.GetType().Name}"; }
+        finally
+        {
+            _importing = false;
             RaiseStates();
         }
     }
