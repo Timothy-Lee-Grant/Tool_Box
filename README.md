@@ -173,7 +173,7 @@ One binary, two wires, selected at startup — precedence `--transport` flag > `
 
 Every setting can come from `appsettings.json`, a `TOOLBOX_` environment variable (use `__` for `:`), or the command line. Later sources win: defaults < `appsettings.json` < `TOOLBOX_` env < command line.
 
-**Toolsets** — which toolsets are enabled (ADR-015). Default: `basics,voxel`. Every toolset is registered, but only enabled ones are started and visible: a disabled toolset's tools are hidden from `tools/list`, a call to one returns `toolset 'x' is off`, and its background services (e.g. the Voxel viewer on 8090) never run (ADR-018). `Embedded`, `Paint` and `AI Friends` (`friends`, needs a local Ollama; no MCP tools yet) are off by default. With AI Friends on and Ollama not running, the host reports degraded; that's expected. See the Docker note below for reaching an Ollama on the host from a container. Paint's painting is saved to `paint/canvas.json` next to the desired-state file (so overriding `Desired:Path` moves it), about 2 s after the last stroke and again on shutdown, and is reloaded on the next start. The Docker image has no volume, so a painting made in a container is lost when the container is removed. An unknown id fails startup and lists the valid ones. The roster is applied at startup and again live when the desired-state file changes or a reconcile is requested (see the desired-state file below).
+**Toolsets** — which toolsets are enabled (ADR-015). Default: `basics,voxel`. Every toolset is registered, but only enabled ones are started and visible: a disabled toolset's tools are hidden from `tools/list`, a call to one returns `toolset 'x' is off`, and its background services (e.g. the Voxel viewer on 8090) never run (ADR-018). `Embedded`, `Paint` and `AI Friends` (`friends`, needs a local Ollama; it has no MCP tools by design, the chat lives in the admin plane) are off by default. With AI Friends on and Ollama not running, the host reports degraded; that's expected. See [AI Friends in Docker](#ai-friends-in-docker) for reaching an Ollama on the host from a container. Paint's painting is saved to `paint/canvas.json` next to the desired-state file (so overriding `Desired:Path` moves it), about 2 s after the last stroke and again on shutdown, and is reloaded on the next start. The Docker image has no volume, so a painting made in a container is lost when the container is removed. Paint is unverified on linux-arm64 (#169): the native Skia library has not been checked there, and the release does not wait for it. An unknown id fails startup and lists the valid ones. The roster is applied at startup and again live when the desired-state file changes or a reconcile is requested (see the desired-state file below).
 
 ```bash
 TOOLBOX_TOOLSETS=basics dotnet run --project src/ToolBox.Host -- --transport http
@@ -305,6 +305,48 @@ docker compose down
 | 0 | Clean shutdown |
 | 2 | Unknown transport (valid: `stdio`, `http`) |
 | 3 | A required port is already in use. The message names the service, port and the setting to change. A taken viewer port does not exit; it shows up in `/health`. |
+
+## AI Friends: install to first chat
+
+AI Friends lets you chat with characters (a name, a personality, a greeting) that run on **your own Ollama**. Nothing leaves your machine unless you point it at another one. It is off by default and has no MCP tools, so agents never see it. This is the whole path, once, in order.
+
+1. **Install Ollama** from [ollama.com](https://ollama.com/download) and start it. It listens on `http://localhost:11434`.
+2. **Optional: keep the model files on an external drive.** Models are gigabytes. Ollama reads `OLLAMA_MODELS` for the folder. On macOS the menu-bar app does **not** read your shell's exports, so either run `launchctl setenv OLLAMA_MODELS /Volumes/T7/ollama-models` and restart the app, or quit the app and run `OLLAMA_MODELS=/Volumes/T7/ollama-models ollama serve` in a terminal you keep open. On Linux, set it in the service environment or in front of `ollama serve`.
+3. **Pull the default model.**
+
+   ```bash
+   ollama pull llama3.2:3b
+   ```
+
+4. **Start Tool_Box and turn AI Friends on.** In the GUI (see [Run the GUI](#run-the-gui-alpha)), start the host, then flip the AI Friends switch. Without the GUI:
+
+   ```bash
+   dotnet run --project src/ToolBox.Host -- --mode background
+   ```
+
+   and send `PUT /api/v1/toolsets/friends/enabled` (see the admin API above), or put `friends` in the roster.
+5. **Check Ollama.** Open the AI Friends row, press **Recheck**: the status should read `ok`. If Ollama is not running the host reports degraded; that is expected, and nothing else breaks.
+6. **Chat.** In the GUI pick a character and a model and press **Start chat** (macOS opens Terminal; elsewhere it shows a command to copy). Or run the terminal client yourself:
+
+   ```bash
+   dotnet run --project src/ToolBox.Chat -- --character juniper
+   ```
+
+   Details, slash commands and exit codes are in [Chat from the terminal](#chat-from-the-terminal-ai-friends).
+
+**Where your data lives.** In a `friends` folder next to the desired-state file (Linux `~/.local/share/ToolBox/friends`, macOS `~/Library/Application Support/ToolBox/friends`): `characters/`, `conversations/` (one `.jsonl` file each), `models.json`, `user.json`. Conversations survive a host restart.
+
+**If something is off.**
+
+- *Status says `unavailable: cannot connect`*: Ollama is not running, or `ollamaUrl` in the AI Friends settings is wrong.
+- *A model is marked not pulled*: run `ollama pull <tag>` for that profile.
+- *`toolbox-chat` exits 3*: AI Friends is off. *Exits 2*: the host is not running or not reachable.
+
+**The 8 GB Mac advice.** Use 3 to 4B models, one at a time, run the host natively (not in Docker, whose VM takes memory the model needs), and quit memory-heavy apps first. `ollama ps` should say `100% GPU` while you chat. The default profile is `llama3.2:3b` with `num_ctx` 8192 and `keep_alive` 10m: it was fastest and lightest in the measurements, ran fully on the GPU at both window sizes, and the larger window gives about twice the history for roughly 0.5 GB more (see [`docs/measurements/ai-friends-models.md`](docs/measurements/ai-friends-models.md)). If it ever reports less than 100% GPU, use `num_ctx` 4096.
+
+**Ollama on another machine.** Set `ollamaUrl` and turn on `allowRemoteOllama`. The connection is plain HTTP, so only do this on a network you trust; the AI Friends page shows which host your conversations go to.
+
+**Docker.** A container can reach the Ollama on its host, but chatting needs a native host: see [AI Friends in Docker](#ai-friends-in-docker).
 
 ## Chat from the terminal (AI Friends)
 
