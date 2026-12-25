@@ -27,6 +27,5 @@ TOOLBOX_E2E=1 dotnet test --configuration Release --filter "Category=E2E"
 ## Things to know
 
 - `ToolBox.Desktop.Tests` uses **xunit v3** (required by Avalonia's headless runner); every other project is on v2. Its `Connection/HostProcess.cs` and `E2EFactAttribute.cs` are temporary copies until #142 migrates everything to v3.
-- `ToolBox.Host.Tests/ImageSpike/` is throwaway spike code from #164; P-E (#167) replaces and deletes it.
 - Tests of security-sensitive code (admin, guards, ports, E2E, Desktop `Connection/` and `Tray/`) are High tier in CODEOWNERS.
 - What each test level means: [`docs/ONBOARDING.md`](../docs/ONBOARDING.md) §10.

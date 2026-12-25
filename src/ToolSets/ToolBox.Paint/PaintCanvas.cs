@@ -161,11 +161,18 @@ public sealed class PaintCanvas(PaintLimits limits)
         return result;
     }
 
+    private string ViewMax(PaintSettings s)
+    {
+        var fit = ToolBox.Core.ImageBounds.Fit(LogicalWidth, _height, PaintViewer.MaxSide, PaintViewer.MaxSide, s.MaxImagePixels);
+        return $"{fit.Width}x{fit.Height} px";
+    }
+
     public string Describe()
     {
         var s = limits.Current;
         lock (_gate)
             return $"canvas {LogicalWidth} x {_height} logical units (x 0 to {LogicalWidth}, y 0 to {_height}, origin top left), " +
-                   $"background {_background}, {_strokes.Count}/{s.MaxStrokes} strokes, up to {s.MaxPointsPerStroke} points per stroke.";
+                   $"background {_background}, revision {_revision}, {_strokes.Count}/{s.MaxStrokes} strokes, up to {s.MaxPointsPerStroke} points per stroke. " +
+                   $"view_canvas: default {PaintViewer.DefaultSide} px, up to {ViewMax(s)} on the longest side (limit from maxImagePixels).";
     }
 }

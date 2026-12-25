@@ -533,7 +533,6 @@ Honest list, as of this snapshot. Each one is worth an issue or a small fix.
 - **Older documents still talk about job hunting.** On 2026-12-08 the project's purpose became learning, everyday use, sharing and enjoyment; the living documents were updated. Historical ones (lectures, plans, `Documentation/ProjectCaptures/`) still read the old way, on purpose.
 - **Two planning workflows exist**: GitHub issues (the main one) and local plan files (Plan 007). Know which one a piece of work uses.
 - **Advisory checks.** `e2e` and `cross-platform` were planned to become required around 2026-12-06. Check the rulesets to see if that happened.
-- **`tests/ToolBox.Host.Tests/ImageSpike/`** is throwaway spike code from #164. P-E deletes it.
 - **`firmware/nucleo-blink/build/`** is a build output folder inside the repo.
 
 ---
