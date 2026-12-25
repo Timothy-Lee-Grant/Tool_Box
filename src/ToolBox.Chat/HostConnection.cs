@@ -23,7 +23,7 @@ public sealed record HostConnection(Uri AdminUrl, AdminTokenStore Tokens)
         if (state is HostNotRunning not)
         {
             // Both are exit 2, but only the tamper case says why the token will not be sent.
-            throw new ChatExitException(ExitCodes.HostUnreachable, not.Reason.Contains("loopback", StringComparison.Ordinal)
+            throw new ChatExitException(ExitCodes.HostUnreachable, not.Kind == HostNotRunningReason.NotLoopback
                 ? "host.json lists an address that isn't on this computer, so toolbox-chat won't send your admin token there."
                 : "Tool_Box isn't running. Start it from the Tool_Box app (or `dotnet run --project src/ToolBox.Host -- --mode background`), then run toolbox-chat again.");
         }

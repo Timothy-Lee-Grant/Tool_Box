@@ -65,4 +65,20 @@ public sealed class HostFinderTests : IDisposable
         Assert.Equal(0, probes); // the probe is the only thing that could send a request
     }
 
+    [Fact]
+    public async Task Each_way_of_not_running_has_its_own_typed_reason()
+    {
+        var none = Assert.IsType<HostNotRunning>(await Locator(_ => Task.FromResult(true)).LocateAsync());
+        Assert.Equal(HostNotRunningReason.NoFile, none.Kind);
+        Assert.StartsWith("No host.json in", none.Reason);
+
+        HostInfoFile.Write(_dir, Info());
+        var stale = Assert.IsType<HostNotRunning>(await Locator(_ => Task.FromResult(false)).LocateAsync());
+        Assert.Equal(HostNotRunningReason.NoAnswer, stale.Kind);
+
+        HostInfoFile.Write(_dir, Info("http://evil.example:5000/mcp", "http://127.0.0.1:5001"));
+        var tampered = Assert.IsType<HostNotRunning>(await Locator(_ => Task.FromResult(true)).LocateAsync());
+        Assert.Equal(HostNotRunningReason.NotLoopback, tampered.Kind);
+        Assert.Equal("host.json lists a URL that is not a loopback address; ignored.", tampered.Reason);
+    }
 }
