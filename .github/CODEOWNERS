@@ -51,3 +51,6 @@
 # Terminal client (#190, ADR-038): holds the admin token and decides where to send it, so it is named here by path.
 /src/ToolBox.Chat/ @Timothy-Lee-Grant
 /tests/ToolBox.Chat.Tests/ @Timothy-Lee-Grant
+# AI Friends launcher (#191, ADR-039): starts an external process (Terminal.app) from a script it writes, so it is named here by path.
+/src/ToolBox.Desktop/Friends/Launch/ @Timothy-Lee-Grant
+/tests/ToolBox.Desktop.Tests/Friends/Launch/ @Timothy-Lee-Grant

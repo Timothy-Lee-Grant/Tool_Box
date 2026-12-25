@@ -10,6 +10,9 @@ public abstract record AdminResult;
 /// <summary>200 with a body that parsed.</summary>
 public sealed record AdminOk<T>(T Value) : AdminResult;
 
+/// <summary>Any 2xx from <see cref="IAdminClient.SendJsonAsync"/>: the status and the raw body (maybe empty) for the caller to parse.</summary>
+public sealed record AdminJson(int Status, string Body) : AdminResult;
+
 /// <summary>202: the intent is durable and a reconcile is queued.</summary>
 public sealed record AdminAccepted : AdminResult;
 
