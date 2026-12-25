@@ -3,6 +3,7 @@
         xmlns:local="using:ToolBox.Desktop"
         xmlns:home="using:ToolBox.Desktop.Home"
         xmlns:pages="using:ToolBox.Desktop.Pages"
+        xmlns:friends="using:ToolBox.Desktop.Friends"
         x:Class="ToolBox.Desktop.MainWindow"
         x:DataType="local:MainWindowViewModel"
         Title="{Binding Title}"
@@ -10,6 +11,7 @@
   <Window.DataTemplates>
     <!-- One line per page type. S3 (voxel) and S5 (RAG) add theirs here and one Register call in PageRegistry. -->
     <DataTemplate DataType="pages:GenericToolsetPageViewModel"><pages:GenericToolsetPageView /></DataTemplate>
+    <DataTemplate DataType="friends:FriendsPageViewModel"><friends:FriendsPageView /></DataTemplate>
     <DataTemplate DataType="pages:RagComingSoonPageViewModel"><pages:RagComingSoonPageView /></DataTemplate>
   </Window.DataTemplates>
   <DockPanel>

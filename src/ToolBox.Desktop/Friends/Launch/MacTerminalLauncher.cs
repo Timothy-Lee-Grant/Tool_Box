@@ -10,13 +10,19 @@ public sealed record LaunchResult(bool Launched, string? Reason)
     public static LaunchResult ShowCommand(string reason) => new(false, reason);
 }
 
+/// <summary>The seam the page uses to open a chat window, so page tests never start a process.</summary>
+public interface IChatLauncher
+{
+    Task<LaunchResult> LaunchAsync(ChatTool tool, string? characterId, string? modelId, CancellationToken ct = default);
+}
+
 /// <summary>
 /// Opens Terminal.app on a chat (ADR-039). No shell parses user data: the script is built only from ids that passed
 /// <see cref="FriendsIds.IsValid"/> and absolute paths, each POSIX single-quoted; <c>open</c> is started with an argument list.
 /// The script is a 0700 file with a random name in a 0700 per-user folder, and its first line deletes it (the GUI deleting it
 /// afterwards would race, because <c>open</c> returns before Terminal has read the file). On any other OS nothing is started.
 /// </summary>
-public sealed class MacTerminalLauncher(ILaunchEnvironment env, IProcessRunner runner)
+public sealed class MacTerminalLauncher(ILaunchEnvironment env, IProcessRunner runner) : IChatLauncher
 {
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 

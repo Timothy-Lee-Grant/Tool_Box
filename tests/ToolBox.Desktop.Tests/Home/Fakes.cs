@@ -46,7 +46,15 @@ public sealed class FakeAdminClient : IAdminClient
         return Task.FromResult(ShutdownResult);
     }
     public Task<AdminResult> RotateTokenAsync(CancellationToken ct = default) => throw new NotSupportedException();
-    public Task<AdminResult> SendJsonAsync(HttpMethod method, string relativePath, JsonElement? body, CancellationToken ct = default) => throw new NotSupportedException();
+    /// <summary>Answers <see cref="SendJsonAsync"/>; null means "not expected in this test".</summary>
+    public Func<HttpMethod, string, JsonElement?, AdminResult>? JsonHandler { get; set; }
+    public List<(HttpMethod Method, string Path)> JsonCalls { get; } = [];
+    public Task<AdminResult> SendJsonAsync(HttpMethod method, string relativePath, JsonElement? body, CancellationToken ct = default)
+    {
+        lock (JsonCalls) JsonCalls.Add((method, relativePath));
+        if (JsonHandler is null) throw new NotSupportedException();
+        return Task.FromResult(JsonHandler(method, relativePath, body));
+    }
 
     public static AdminToolsetDto Row(string id, string name, string actual, string? reason = null, string? pinnedBy = null, Dictionary<string, JsonElement>? settings = null) =>
         new(id, name, name + " description", actual is "on" or "starting", actual == "on", actual, reason, pinnedBy, settings);
