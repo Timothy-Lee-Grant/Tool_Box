@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ToolBox.Core.Admin;
+using ToolBox.Core.Instance;
 
 namespace ToolBox.Desktop.Connection;
 
@@ -80,7 +81,17 @@ public sealed class AdminClient : IAdminClient, IDisposable
     public Task<AdminResult> RotateTokenAsync(CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "token/rotate", null, HttpStatusCode.NoContent, null, ct);
 
-    private async Task<AdminResult> SendAsync(HttpMethod method, string path, object? body, HttpStatusCode expected,
+    public Task<AdminResult> SendJsonAsync(HttpMethod method, string relativePath, JsonElement? body, CancellationToken ct = default)
+    {
+        // Checked before anything else: a refused path never reaches the token read or the network.
+        if (!FriendsPath.IsAllowed(relativePath) || method != HttpMethod.Get && method != HttpMethod.Post
+            && method != HttpMethod.Put && method != HttpMethod.Delete)
+            return Task.FromResult<AdminResult>(new AdminProblem(new ProblemInfo(0, "That request is not an AI Friends call.", null)));
+        return SendAsync(method, relativePath, body, null, async (response, token) =>
+            new AdminJson((int)response.StatusCode, await response.Content.ReadAsStringAsync(token)), ct);
+    }
+
+    private async Task<AdminResult> SendAsync(HttpMethod method, string path, object? body, HttpStatusCode? expected,
         Func<HttpResponseMessage, CancellationToken, Task<AdminResult>>? onSuccess, CancellationToken ct)
     {
         for (int attempt = 0; ; attempt++)
@@ -102,7 +113,7 @@ public sealed class AdminClient : IAdminClient, IDisposable
                     return new AdminUnauthorized();
                 }
 
-                if (response.StatusCode == expected)
+                if (expected is null ? response.IsSuccessStatusCode : response.StatusCode == expected)
                 {
                     return onSuccess is null
                         ? (expected == HttpStatusCode.NoContent ? new AdminNoContent() : new AdminAccepted())
@@ -125,13 +136,28 @@ public sealed class AdminClient : IAdminClient, IDisposable
 
     private static async Task<AdminResult> ParseAsync<T>(HttpResponseMessage response, CancellationToken ct)
     {
+        string text = await response.Content.ReadAsStringAsync(ct);
         try
         {
-            T? value = await response.Content.ReadFromJsonAsync<T>(Json, ct);
+            T? value = JsonSerializer.Deserialize<T>(text, Json);
             if (value is not null) return new AdminOk<T>(value);
         }
         catch (JsonException) { /* falls through to Problem */ }
-        return new AdminProblem(new ProblemInfo((int)response.StatusCode, "The host sent a response the GUI could not read.", null));
+        return new AdminProblem(new ProblemInfo((int)response.StatusCode, "The host sent a response the GUI could not read.",
+            ProblemInfo.UnreadableCode, null, TryReadVersion(text)));
+    }
+
+    /// <summary>Best effort: the host's "version" from a /status body that otherwise failed to parse.</summary>
+    private static string? TryReadVersion(string text)
+    {
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(text);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("version", out JsonElement v) && v.ValueKind == JsonValueKind.String
+                ? v.GetString() : null;
+        }
+        catch (JsonException) { return null; }
     }
 
     private static async Task<ProblemInfo> ReadProblemAsync(HttpResponseMessage response, CancellationToken ct)

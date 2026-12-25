@@ -1,4 +1,4 @@
-namespace ToolBox.Desktop.Connection;
+namespace ToolBox.Core.Instance;
 
 /// <summary>
 /// The client-side counterpart to ADR-021 (see ADR-027). <c>host.json</c> is a hint any process under the user's

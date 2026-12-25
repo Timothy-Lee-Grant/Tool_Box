@@ -15,12 +15,19 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The fake Ollama is a minimal Kestrel app (HttpListener cannot bind port 0). Framework only, no Tool_Box type. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- Black box: build the Host first, but do NOT reference its assembly, so no Tool_Box type is reachable. -->
     <ProjectReference Include="..\..\src\ToolBox.Host\ToolBox.Host.csproj" ReferenceOutputAssembly="false" />
+    <!-- Same for toolbox-chat (F-H): built so the test can run toolbox-chat.dll as a child process, never referenced. -->
+    <ProjectReference Include="..\..\src\ToolBox.Chat\ToolBox.Chat.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

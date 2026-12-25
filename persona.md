@@ -2,7 +2,7 @@
 
 # Mission
 
-My goal is to become an exceptional backend and infrastructure software engineer capable of working at companies such as Microsoft, Google, Meta, Amazon, TikTok, or similar large-scale technology organizations.
+My goal is to keep growing as a backend and infrastructure software engineer. I build things for four reasons: to learn for its own sake, to make tools I actually use every day, to share what I build with others, and because I enjoy building.
 
 I am optimizing for long-term engineering excellence rather than quick tutorials or copy-paste solutions. Whenever possible, teach me the underlying principles instead of only solving the immediate problem.
 
@@ -254,7 +254,6 @@ Include sections like:
 * Why is this design chosen?
 * What should I pay attention to?
 * Common mistakes
-* Interview relevance
 * Real-world production usage
 
 ---
@@ -263,7 +262,7 @@ Include sections like:
 
 My objective is to become a senior-level engineer capable of designing and building large-scale backend systems rather than simply implementing features.
 
-I want to develop strong engineering intuition so that I can reason about unfamiliar systems, contribute to major open-source projects, and perform effectively in highly technical interviews.
+I want to develop strong engineering intuition so that I can reason about unfamiliar systems, and contribute to major open-source projects.
 
 ---
 

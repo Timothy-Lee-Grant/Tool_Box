@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace ToolBox.Desktop.Connection;
 
@@ -6,8 +7,8 @@ namespace ToolBox.Desktop.Connection;
 // Nothing in the compiler keeps them in sync; the real-Host contract test is the guard. Unknown fields are ignored.
 
 public sealed record AdminToolsetDto(
-    string Id,
-    string Name,
+    [property: JsonRequired] string Id,
+    [property: JsonRequired] string Name,
     string Description,
     bool Desired,
     bool Effective,

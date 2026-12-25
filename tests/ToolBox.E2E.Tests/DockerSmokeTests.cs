@@ -55,5 +55,9 @@ public sealed class DockerSmokeTests
         await using var client = await McpClient.CreateAsync(transport, cancellationToken: cts.Token);
         var tools = await client.ListToolsAsync(cancellationToken: cts.Token);
         Assert.Contains(tools, t => t.Name == "ping");
+
+        // extra_hosts (F-H): Docker writes host.docker.internal into the container's /etc/hosts, which is what lets a
+        // containerised host reach an Ollama on the machine running Docker (Linux Docker Engine has no such name by default).
+        Assert.Contains("host.docker.internal", await stack.ExecAsync("grep", "host.docker.internal", "/etc/hosts"));
     }
 }

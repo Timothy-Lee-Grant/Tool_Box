@@ -173,7 +173,7 @@ One binary, two wires, selected at startup — precedence `--transport` flag > `
 
 Every setting can come from `appsettings.json`, a `TOOLBOX_` environment variable (use `__` for `:`), or the command line. Later sources win: defaults < `appsettings.json` < `TOOLBOX_` env < command line.
 
-**Toolsets** — which toolsets are enabled (ADR-015). Default: `basics,voxel`. Every toolset is registered, but only enabled ones are started and visible: a disabled toolset's tools are hidden from `tools/list`, a call to one returns `toolset 'x' is off`, and its background services (e.g. the Voxel viewer on 8090) never run (ADR-018). `Embedded` is off by default. An unknown id fails startup and lists the valid ones. The roster is applied at startup and again live when the desired-state file changes or a reconcile is requested (see the desired-state file below).
+**Toolsets** — which toolsets are enabled (ADR-015). Default: `basics,voxel`. Every toolset is registered, but only enabled ones are started and visible: a disabled toolset's tools are hidden from `tools/list`, a call to one returns `toolset 'x' is off`, and its background services (e.g. the Voxel viewer on 8090) never run (ADR-018). `Embedded`, `Paint` and `AI Friends` (`friends`, needs a local Ollama; it has no MCP tools by design, the chat lives in the admin plane) are off by default. With AI Friends on and Ollama not running, the host reports degraded; that's expected. See [AI Friends in Docker](#ai-friends-in-docker) for reaching an Ollama on the host from a container. Paint's painting is saved to `paint/canvas.json` next to the desired-state file (so overriding `Desired:Path` moves it), about 2 s after the last stroke and again on shutdown, and is reloaded on the next start. The Docker image has no volume, so a painting made in a container is lost when the container is removed. Paint is unverified on linux-arm64 (#169): the native Skia library has not been checked there, and the release does not wait for it. An unknown id fails startup and lists the valid ones. The roster is applied at startup and again live when the desired-state file changes or a reconcile is requested (see the desired-state file below).
 
 ```bash
 TOOLBOX_TOOLSETS=basics dotnet run --project src/ToolBox.Host -- --transport http
@@ -226,7 +226,7 @@ TOOLBOX_Ports__Mcp__Port=8085 dotnet run --project src/ToolBox.Host -- --transpo
 
 **Desktop GUI: toolset pages and settings** — click a toolset's name on the home page to open its page: state, reason, the on/off switch (locked when the host's environment pins it) and a JSON settings editor. Save sends your settings as an intent; the page says "Saved, applying…" and shows the host's copy once the next poll confirms it. Invalid JSON is flagged before anything is sent; anything else the host refuses is shown with the host's own message, and your text is kept. If the host's settings change while you have unsaved edits, your text stays and a Reload button appears. "RAG (coming soon)" on the home page opens a placeholder.
 
-**Admin API (HTTP mode only)** — a loopback-only control channel on `127.0.0.1:8095` for the GUI and curl; MCP agents cannot reach it (ADR-019). Endpoints: `GET /api/v1/health`, `GET /api/v1/status`, `GET /api/v1/toolsets[/{id}]`, `PUT /api/v1/toolsets/{id}/enabled`, `PUT /api/v1/toolsets/{id}/settings`, `POST /api/v1/reconcile`, `POST /api/v1/token/rotate`. Writes go to the desired-state file and return `202 Accepted`: the change is saved and a reconcile is queued, but `actual` may still show the old state, so poll `GET /status`. Errors are `application/problem+json` with a stable `code`: `unknown-toolset` (404), `pinned-by-env` (409, `enabled` only), `desired-state-unsupported` (409), `desired-state-write-failed` (500), `invalid-body` (400); a write without `Content-Type: application/json` gets 415. Every request needs `Authorization: Bearer <token>`. The host creates the token on first start in `admin-token` next to `desired-state.json` (Linux `~/.local/share/ToolBox/admin-token`, macOS `~/Library/Application Support/ToolBox/admin-token`; override with `TOOLBOX_Admin__TokenPath`). stdio mode never opens it. A non-loopback `Host` gets 421 and a non-loopback `Origin` gets 403.
+**Admin API (HTTP mode only)** — a loopback-only control channel on `127.0.0.1:8095` for the GUI and curl; MCP agents cannot reach it (ADR-019). Endpoints: `GET /api/v1/health`, `GET /api/v1/status`, `GET /api/v1/toolsets[/{id}]`, `PUT /api/v1/toolsets/{id}/enabled`, `PUT /api/v1/toolsets/{id}/settings`, `POST /api/v1/reconcile`, `POST /api/v1/token/rotate`, and for AI Friends `GET /api/v1/friends/status` and `POST /api/v1/friends/recheck` (both answer `409` with code `toolset-off` while AI Friends is off; `recheck` returns `{"llm": "ok"}` or `{"llm": "unavailable: cannot connect"}`; also, all under `/api/v1/friends` and all `409 toolset-off` while it is off: `GET /characters`, `GET|PUT|DELETE /characters/{id}`, `POST /characters/import` (a V3 card as JSON; `201` with `{character, dropped, warnings}`; `400 invalid-card`), `PUT /characters/{id}/trust` (`{"trustedBy": "…"|null}`, the only way to change trust; a character save ignores `provenance` and `trustedBy`), `GET /models` (profiles flagged `pulled`, `installed` tags and the `ollama` label; `200` even when Ollama is down), `PUT|DELETE /models/{id}`, `GET|PUT /user`; list and get responses carry `warnings`. Request bodies are capped (import 1 MiB, the others 64 KiB; `413 payload-too-large`) and malformed JSON is `400 invalid-body`. conversations: `GET /conversations[?characterId=]`, `POST /conversations` (`{characterId, modelId?, title?}`; stores the character's greeting as the first assistant message; `409 model-profile-missing` when the profile does not exist), `GET /conversations/{id}[?limit=&before=]` (newest 50, at most 200, by message-id cursor; `hasMore`; the header and warnings come only without `before`), `PATCH` and `DELETE /conversations/{id}` (`409 busy` while a reply runs), `POST /conversations/{id}/cancel` (`204`, also when nothing runs), and the two streaming routes `POST /conversations/{id}/messages` (`{"text": "…"}`, 64 KiB) and `POST /conversations/{id}/retry`, which answer `text/event-stream`: `event: state` (`thinking`, `speaking`, `idle`), `token` (`{text}`), `done` (`{messageId, usage, finish, interrupted}`), `error` (`{code, message, partial}`) and `: keep-alive` comments every 15 s. Problems known before the first byte (`404 unknown-conversation`, `400 empty-message`, `409 busy`, `409 nothing-to-regenerate`) are normal HTTP errors; later ones are `error` events with the engine's code (`model-error`, `model-not-pulled`, `prompt-too-large`, …). If `error` has `partial: true`, the tokens already shown were **not saved** and the client must discard or mark them. A cancel after tokens ends with `done{interrupted: true}` (the partial reply is saved); a cancel before any token ends with `state idle` and neither `done` nor `error`, so end of stream is the real terminator. Closing the connection cancels the reply. Writes go to the desired-state file and return `202 Accepted`: the change is saved and a reconcile is queued, but `actual` may still show the old state, so poll `GET /status`. Errors are `application/problem+json` with a stable `code`: `unknown-toolset` (404), `pinned-by-env` (409, `enabled` only), `desired-state-unsupported` (409), `desired-state-write-failed` (500), `invalid-body` (400), `invalid-settings` (400, from a toolset's own validator; has an `errors` list), `settings-validator-failed` (500); a write without `Content-Type: application/json` gets 415. Every request needs `Authorization: Bearer <token>`. The host creates the token on first start in `admin-token` next to `desired-state.json` (Linux `~/.local/share/ToolBox/admin-token`, macOS `~/Library/Application Support/ToolBox/admin-token`; override with `TOOLBOX_Admin__TokenPath`). stdio mode never opens it. A non-loopback `Host` gets 421 and a non-loopback `Origin` gets 403.
 
 Linux:
 
@@ -306,6 +306,63 @@ docker compose down
 | 2 | Unknown transport (valid: `stdio`, `http`) |
 | 3 | A required port is already in use. The message names the service, port and the setting to change. A taken viewer port does not exit; it shows up in `/health`. |
 
+## AI Friends: install to first chat
+
+AI Friends lets you chat with characters (a name, a personality, a greeting) that run on **your own Ollama**. Nothing leaves your machine unless you point it at another one. It is off by default and has no MCP tools, so agents never see it. This is the whole path, once, in order.
+
+1. **Install Ollama** from [ollama.com](https://ollama.com/download) and start it. It listens on `http://localhost:11434`.
+2. **Optional: keep the model files on an external drive.** Models are gigabytes. Ollama reads `OLLAMA_MODELS` for the folder. On macOS the menu-bar app does **not** read your shell's exports, so either run `launchctl setenv OLLAMA_MODELS /Volumes/T7/ollama-models` and restart the app, or quit the app and run `OLLAMA_MODELS=/Volumes/T7/ollama-models ollama serve` in a terminal you keep open. On Linux, set it in the service environment or in front of `ollama serve`.
+3. **Pull the default model.**
+
+   ```bash
+   ollama pull llama3.2:3b
+   ```
+
+4. **Start Tool_Box and turn AI Friends on.** In the GUI (see [Run the GUI](#run-the-gui-alpha)), start the host, then flip the AI Friends switch. Without the GUI:
+
+   ```bash
+   dotnet run --project src/ToolBox.Host -- --mode background
+   ```
+
+   and send `PUT /api/v1/toolsets/friends/enabled` (see the admin API above), or put `friends` in the roster.
+5. **Check Ollama.** Open the AI Friends row, press **Recheck**: the status should read `ok`. If Ollama is not running the host reports degraded; that is expected, and nothing else breaks.
+6. **Chat.** In the GUI pick a character and a model and press **Start chat** (macOS opens Terminal; elsewhere it shows a command to copy). Or run the terminal client yourself:
+
+   ```bash
+   dotnet run --project src/ToolBox.Chat -- --character juniper
+   ```
+
+   Details, slash commands and exit codes are in [Chat from the terminal](#chat-from-the-terminal-ai-friends).
+
+**Where your data lives.** In a `friends` folder next to the desired-state file (Linux `~/.local/share/ToolBox/friends`, macOS `~/Library/Application Support/ToolBox/friends`): `characters/`, `conversations/` (one `.jsonl` file each), `models.json`, `user.json`. Conversations survive a host restart.
+
+**If something is off.**
+
+- *Status says `unavailable: cannot connect`*: Ollama is not running, or `ollamaUrl` in the AI Friends settings is wrong.
+- *A model is marked not pulled*: run `ollama pull <tag>` for that profile.
+- *`toolbox-chat` exits 3*: AI Friends is off. *Exits 2*: the host is not running or not reachable.
+
+**The 8 GB Mac advice.** Use 3 to 4B models, one at a time, run the host natively (not in Docker, whose VM takes memory the model needs), and quit memory-heavy apps first. `ollama ps` should say `100% GPU` while you chat. The default profile is `llama3.2:3b` with `num_ctx` 8192 and `keep_alive` 10m: it was fastest and lightest in the measurements, ran fully on the GPU at both window sizes, and the larger window gives about twice the history for roughly 0.5 GB more (see [`docs/measurements/ai-friends-models.md`](docs/measurements/ai-friends-models.md)). If it ever reports less than 100% GPU, use `num_ctx` 4096.
+
+**Ollama on another machine.** Set `ollamaUrl` and turn on `allowRemoteOllama`. The connection is plain HTTP, so only do this on a network you trust; the AI Friends page shows which host your conversations go to.
+
+**Docker.** A container can reach the Ollama on its host, but chatting needs a native host: see [AI Friends in Docker](#ai-friends-in-docker).
+
+## Chat from the terminal (AI Friends)
+
+`toolbox-chat` is a small terminal client for AI Friends. It talks to the background host's admin API, so start the host first (`dotnet run --project src/ToolBox.Host -- --mode background`, or from the GUI) and turn AI Friends on. It is not part of the Docker image.
+
+```bash
+dotnet run --project src/ToolBox.Chat -- --character juniper
+```
+
+- **Arguments.** `--character <id>`, `--model <id>` (a model profile id), `--conversation <id>`. With no arguments it shows a picker (resume a conversation, or choose a character and a model). `--conversation` resumes (adding `--model` switches that conversation's model first) and cannot be combined with `--character`. Without a terminal and without `--character` or `--conversation` it exits with code 4 instead of waiting.
+- **While chatting.** Replies stream as they arrive. **Ctrl-C during a reply** asks the host to stop it (the part already shown is saved and marked interrupted); a **second Ctrl-C** quits. Ctrl-C at the prompt quits. If a reply fails after some text was shown, that text is marked `[not saved]`. Slash commands: `/new`, `/model [id]`, `/character [id]`, `/history` (20 earlier messages at a time, printed below what is on screen), `/retry`, `/quit`, `/help`. Start a message with `//` to send a literal leading `/`.
+- **Finding the host.** From `host.json` and the `admin-token` file in the per-user `ToolBox` folder. To use a host started with a different folder or token path, set the same variables the host reads: `TOOLBOX_Instance__Dir` and `TOOLBOX_Admin__TokenPath`. Addresses that are not loopback are refused and the token is never printed.
+- **Exit codes** (the GUI launcher relies on these): `0` normal, `1` unexpected error, `2` Tool_Box not running or unreachable (also: the admin token can't be read, `host.json` fails the loopback check, the connection was lost; a lost connection gives 2 only when input is piped or redirected, a terminal session that ends normally exits 0), `3` AI Friends is off, `4` invalid arguments.
+- **Colour** is used only when stdout is a terminal and `NO_COLOR` is not set.
+- **From the GUI.** The desktop app has an AI Friends page (open the AI Friends row on Home): the Ollama status with a Recheck button, your characters, your model profiles (a model that Ollama has not pulled is marked), and **Start chat**. It loads when you open it and on Refresh; it never polls. On **macOS**, Start chat opens a Terminal window running `toolbox-chat` for the character and model you picked. On **Linux and Windows**, or if Terminal can't be opened, it shows the exact command with a **Copy** button (the Windows form is for PowerShell). The GUI looks for `toolbox-chat` in this order: the `TOOLBOX_Chat__Path` environment variable (visible only if the GUI was started from a terminal; a path that is set but missing is reported, not skipped), next to the GUI, then a Tool_Box checkout above the GUI (`dotnet run --project <repo>/src/ToolBox.Chat --`). If none is found it shows the documented command and says so; run it from the repository root. If `allowRemoteOllama` is on, the page says which host your conversations go to and that it is plain HTTP. You can also **edit characters** there: **New character** (the id is made from the name and is never an existing one; a taken name gets `-2`, `-3`), **Edit** (name, description, personality, scenario, greeting, example dialogue, system template, post-history, default model, tags; provenance is shown and cannot be changed), and **Import card…** (a Character Card V3 `.json` file up to 1 MiB; the page lists the card fields that were dropped). An imported character starts **not trusted**; trusting it is a separate button with its own confirmation, and saving never changes trust. Model profiles are edited as JSON (**New profile**, **Edit profile (JSON)**); deleting one asks first, because a character that still uses it will fail to chat.
+
 ## Run in the background
 
 `--mode background` runs the host as a long-lived local service for the GUI and CLI: HTTP MCP on `127.0.0.1:8080`, the admin API on `127.0.0.1:8095`, and the reconciler. It is a run profile on top of HTTP (ADR-024), so it cannot be combined with `--transport stdio`.
@@ -345,6 +402,15 @@ Multi-stage, non-root, layer-cache-ordered Dockerfile; CI builds the image and p
 - **Migrating an external compose** (LLM_Monitor): the bare `AllowedHosts` key still works as a fallback and logs an INFO line suggesting the new key. While it is set, ASP.NET's own host filtering answers a forged `Host` with 400 before our guard can answer 421. Switch to `Security:Mcp:AllowedHosts` to get 421.
 
 The Voxel viewer works through the container too — this compose file publishes `8090:8090` alongside the MCP port and sets both bind addresses to `0.0.0.0` explicitly (a loopback socket inside a container can't be reached through published ports), so `viewer/index.html` (`ws://localhost:8090/voxel/`) connects the same way whether the Host is running via `dotnet run` or inside Docker.
+
+### AI Friends in Docker
+
+The container can reach an Ollama running on the machine that runs Docker, but you cannot chat with a containerised host in this release. What works and what doesn't:
+
+- **Reaching Ollama.** `docker-compose.yml` has `extra_hosts: ["host.docker.internal:host-gateway"]`, so the name `host.docker.internal` resolves inside the container on Linux Docker Engine too (Docker Desktop on macOS and Windows already defines it). Inside the container, the default `ollamaUrl` (`http://localhost:11434`) is the container itself, so set it to `http://host.docker.internal:11434` (that name is always allowed by the AI Friends settings).
+- **Ollama must listen where the container can reach it.** Ollama binds `127.0.0.1` by default, and `host-gateway` points at the Docker bridge address. On Linux, set `OLLAMA_HOST` so Ollama also listens on the bridge address (often `172.17.0.1`, see `ip addr show docker0`). Bind to that address, not `0.0.0.0`: `0.0.0.0` exposes Ollama to your whole network.
+- **Chatting needs a native host.** The admin API (which the app and `toolbox-chat` use) listens on loopback inside the container and is deliberately not published, to keep the admin plane separate from the published MCP port. `toolbox-chat` is also not in the image. So in Docker AI Friends can reach Ollama and report `friends.llm` on `/health`, but to chat, run the host natively (`dotnet run --project src/ToolBox.Host -- --mode background`).
+- **No volume.** Like Paint, conversations made in a container are lost when the container is removed.
 
 ## The engineering process behind this repo
 

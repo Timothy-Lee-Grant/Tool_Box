@@ -13,7 +13,7 @@
     <!-- Single source of the release version. The SDK drops the prerelease suffix for the
          assembly version, which ServerInfoProvider reports and /health serves (2.0.0-alpha
          shows as 2.0.0.0). The suffix survives in the InformationalVersion and the git tag. -->
-    <Version>2.0.0-alpha</Version>
+    <Version>2.0.0-alpha.2</Version>
     <!-- Professional-base rule: a warning is a bug we haven't admitted to yet -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- Avalonia packages must stay in lockstep, so the version lives here once and both

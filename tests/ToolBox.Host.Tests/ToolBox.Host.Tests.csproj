@@ -7,7 +7,10 @@
 
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.Extensions.AI" Version="10.11.1" />
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="10.11.1" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="OllamaSharp" Version="5.5.2" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
   </ItemGroup>
@@ -19,6 +22,8 @@
   <ItemGroup>
     <!-- MCP client + ASP.NET types arrive transitively through the Host reference -->
     <ProjectReference Include="..\..\src\ToolBox.Host\ToolBox.Host.csproj" />
+    <!-- #190 contract test: Chat's own DTOs and SSE reader against the real host. Test project only; src/ToolBox.Chat may not reference Host. -->
+    <ProjectReference Include="..\..\src\ToolBox.Chat\ToolBox.Chat.csproj" />
   </ItemGroup>
 
 </Project>

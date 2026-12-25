@@ -21,6 +21,7 @@ internal sealed class DesiredRosterSource
     private readonly IReadOnlyDictionary<string, ToolsetCatalogEntry> _entries;
     private readonly ComponentStatusRegistry _registry;
     private readonly object _lock = new();
+    private readonly HashSet<string> _settingsWarned;
     private EnabledResolution _lastGood;
 
     public DesiredRosterSource(
@@ -28,8 +29,10 @@ internal sealed class DesiredRosterSource
         IConfiguration configuration,
         IEnumerable<ToolsetCatalogEntry> entries,
         ComponentStatusRegistry registry,
-        EnabledResolution initial)
+        EnabledResolution initial,
+        HashSet<string>? settingsWarned = null)
     {
+        _settingsWarned = settingsWarned ?? [];
         _store = store;
         _configuration = configuration;
         var list = entries.ToArray();
@@ -64,6 +67,8 @@ internal sealed class DesiredRosterSource
     }
 
     public IReadOnlyList<string> KnownIds => _knownIds;
+
+    public bool TryGetEntry(string id, out ToolsetCatalogEntry entry) => _entries.TryGetValue(id, out entry!);
 
     /// <summary>The roster as last resolved by the reconciler loop (may lag a just-saved file).</summary>
     public EnabledResolution Current { get { lock (_lock) { return _lastGood; } } }
@@ -108,6 +113,7 @@ internal sealed class DesiredRosterSource
                     return _lastGood.Effective;
                 default:
                     _registry.Remove("desiredState");
+                    SettingsChecks.SanitizeLoaded(loaded.State, _entries, Console.Error.WriteLine, _settingsWarned);
                     _lastGood = EnabledResolution.Resolve(_configuration, loaded.State, _knownIds);
                     return _lastGood.Effective;
             }
