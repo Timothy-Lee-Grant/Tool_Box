@@ -38,7 +38,7 @@ public class DotnetHostFinderTests
         env.Files.Add("/usr/share/dotnet/dotnet");
         env.Env["DOTNET_ROOT"] = "/other";
         env.Files.Add("/other/dotnet");
-        Assert.Equal("/usr/share/dotnet/dotnet", DotnetHostFinder.Find(env));
+        Assert.Equal("/usr/share/dotnet/dotnet", FakeLaunchEnvironment.Norm(DotnetHostFinder.Find(env)!));
     }
 
     [Fact]
@@ -48,7 +48,7 @@ public class DotnetHostFinderTests
         env.Files.Add("/Applications/ToolBox/ToolBox.Desktop");
         env.Env["DOTNET_ROOT"] = "/opt/dotnet";
         env.Files.Add("/opt/dotnet/dotnet");
-        Assert.Equal("/opt/dotnet/dotnet", DotnetHostFinder.Find(env));
+        Assert.Equal("/opt/dotnet/dotnet", FakeLaunchEnvironment.Norm(DotnetHostFinder.Find(env)!));
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public class DotnetHostFinderTests
         var env = new FakeLaunchEnvironment { ProcessPath = "/x/App", RuntimeDirectory = "/usr/local/share/dotnet/shared/Microsoft.NETCore.App/10.0.1/" };
         env.Env["DOTNET_ROOT"] = "/opt/missing";
         env.Files.Add("/usr/local/share/dotnet/dotnet");
-        Assert.Equal("/usr/local/share/dotnet/dotnet", DotnetHostFinder.Find(env));
+        Assert.Equal("/usr/local/share/dotnet/dotnet", FakeLaunchEnvironment.Norm(DotnetHostFinder.Find(env)!));
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public class DotnetHostFinderTests
     {
         var env = new FakeLaunchEnvironment { RuntimeDirectory = "/r/shared/Microsoft.NETCore.App/10.0.1" };
         env.Files.Add("/r/dotnet");
-        Assert.Equal("/r/dotnet", DotnetHostFinder.Find(env));
+        Assert.Equal("/r/dotnet", FakeLaunchEnvironment.Norm(DotnetHostFinder.Find(env)!));
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public class DotnetHostFinderTests
     {
         var env = new FakeLaunchEnvironment { IsWindows = true, RuntimeDirectory = "/r/shared/Microsoft.NETCore.App/10.0.1/" };
         env.Files.Add("/r/dotnet.exe");
-        Assert.Equal(Path.Combine("/r", "dotnet.exe"), DotnetHostFinder.Find(env));
+        Assert.Equal("/r/dotnet.exe", FakeLaunchEnvironment.Norm(DotnetHostFinder.Find(env)!));
     }
 }
 
@@ -121,7 +121,7 @@ public class ChatToolResolverTests
         var env = EnvWithDotnet();
         env.Env[ChatToolResolver.EnvVar] = "/custom/toolbox-chat.dll";
         env.Files.Add("/custom/toolbox-chat.dll");
-        Assert.Equal(["/opt/dotnet/dotnet", "/custom/toolbox-chat.dll"], ChatToolResolver.Resolve(env).Argv);
+        Assert.Equal(["/opt/dotnet/dotnet", "/custom/toolbox-chat.dll"], FakeLaunchEnvironment.Norm(ChatToolResolver.Resolve(env).Argv));
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public class ChatToolResolverTests
     {
         var env = EnvWithDotnet();
         env.Files.Add("/Applications/ToolBox/toolbox-chat.dll");
-        Assert.Equal(["/opt/dotnet/dotnet", "/Applications/ToolBox/toolbox-chat.dll"], ChatToolResolver.Resolve(env).Argv);
+        Assert.Equal(["/opt/dotnet/dotnet", "/Applications/ToolBox/toolbox-chat.dll"], FakeLaunchEnvironment.Norm(ChatToolResolver.Resolve(env).Argv));
     }
 
     [Fact]
@@ -172,7 +172,7 @@ public class ChatToolResolverTests
 
         ChatTool tool = ChatToolResolver.Resolve(env);
         Assert.True(tool.Resolved);
-        Assert.Equal(["/opt/dotnet/dotnet", "run", "--project", "/home/me/Tool_Box/src/ToolBox.Chat", "--"], tool.Argv);
+        Assert.Equal(["/opt/dotnet/dotnet", "run", "--project", "/home/me/Tool_Box/src/ToolBox.Chat", "--"], FakeLaunchEnvironment.Norm(tool.Argv));
     }
 
     [Fact]

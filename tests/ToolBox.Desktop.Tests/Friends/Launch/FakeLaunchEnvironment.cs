@@ -5,7 +5,19 @@ namespace ToolBox.Desktop.Tests.Friends.Launch;
 public sealed class FakeLaunchEnvironment : ILaunchEnvironment
 {
     public Dictionary<string, string> Env { get; } = [];
-    public HashSet<string> Files { get; } = [];
+    // Tests write POSIX-style fake paths; on Windows Path.Combine/GetDirectoryName yield backslashes, so compare separator-insensitively.
+    public HashSet<string> Files { get; } = new(SeparatorInsensitive.Instance);
+
+    /// <summary>Forward-slash form of a path, for asserting on results that may contain backslashes on Windows.</summary>
+    public static string Norm(string path) => path.Replace('\\', '/');
+    public static string[] Norm(IEnumerable<string> paths) => [.. paths.Select(p => Norm(p))];
+
+    private sealed class SeparatorInsensitive : IEqualityComparer<string>
+    {
+        public static readonly SeparatorInsensitive Instance = new();
+        public bool Equals(string? x, string? y) => string.Equals(x is null ? null : Norm(x), y is null ? null : Norm(y), StringComparison.Ordinal);
+        public int GetHashCode(string s) => Norm(s).GetHashCode(StringComparison.Ordinal);
+    }
     public string AppBaseDirectory { get; set; } = "/Applications/ToolBox/";
     public string? ProcessPath { get; set; }
     public string RuntimeDirectory { get; set; } = "/nonexistent/shared/Microsoft.NETCore.App/10.0.0/";
@@ -15,7 +27,7 @@ public sealed class FakeLaunchEnvironment : ILaunchEnvironment
 
     public string? GetEnv(string name) => Env.GetValueOrDefault(name);
     public bool FileExists(string path) => Files.Contains(path);
-    public bool DirectoryExists(string path) => Files.Any(f => f.StartsWith(path.TrimEnd('/') + "/", StringComparison.Ordinal));
+    public bool DirectoryExists(string path) => Files.Any(f => Norm(f).StartsWith(Norm(path).TrimEnd('/') + "/", StringComparison.Ordinal));
 }
 
 public sealed class FakeProcessRunner : IProcessRunner
