@@ -55,22 +55,27 @@ public sealed class InstanceTests : IDisposable
     public async Task Lock_is_released_when_the_holder_process_is_killed()
     {
         // A child process holds the lock; killing it (no clean shutdown) must free it.
-        string script = $"exec 9<>'{Path.Combine(_dir, InstanceLock.FileName)}'; flock -n 9 && exec sleep 60";
+        // The child takes the lock with a *blocking* flock and then prints "locked", so the test waits for that
+        // signal instead of probing. Probing raced the child (#205): if the probe held the lock at the moment a
+        // non-blocking `flock -n` ran, the child gave up and exited, and the test waited 10 s for nothing.
+        string script = $"exec 9<>'{Path.Combine(_dir, InstanceLock.FileName)}'; flock 9 && echo locked && exec sleep 60";
         if (!OperatingSystem.IsLinux() || !File.Exists("/usr/bin/flock")) return; // .NET's own lock is tested above
         // .NET FileShare.None on Unix is an advisory flock, so a child using flock(1) contends with it.
-        using Process child = Process.Start(new ProcessStartInfo("bash", ["-c", script]) { UseShellExecute = false })!;
+        using Process child = Process.Start(new ProcessStartInfo("bash", ["-c", script])
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+        })!;
         try
         {
-            // Wait until the child really holds the lock.
-            DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-            while (true)
-            {
-                using InstanceLock? probe = InstanceLock.TryAcquire(_dir);
-                if (probe is null) break;
-                probe.Dispose();
-                Assert.True(DateTime.UtcNow < deadline, "child never took the lock");
-                await Task.Delay(50);
-            }
+            // Wait until the child says it holds the lock.
+            string? line;
+            try { line = await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)); }
+            catch (TimeoutException) { line = null; }
+            if (line != "locked") Assert.Fail($"child never took the lock (exited: {child.HasExited})");
+
+            // While the child holds it, our lock must be refused: this proves the two really contend.
+            using (InstanceLock? whileHeld = InstanceLock.TryAcquire(_dir)) Assert.Null(whileHeld);
 
             child.Kill(entireProcessTree: true);
             await child.WaitForExitAsync();
