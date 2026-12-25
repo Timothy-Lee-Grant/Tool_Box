@@ -21,8 +21,8 @@ public sealed class PromptTooLargeException(string code, string message) : Excep
 
 /// <summary>
 /// Turns a character, a model profile and a history into the messages for one model call (brainstorm 006 §2.7):
-/// system template, then example dialogue as real turns, then history oldest first, then the post-history instruction LAST,
-/// because models weight the end of the prompt most.
+/// system template, then example dialogue as real turns, then history oldest first, then the post-history instruction, then the newest user message LAST
+/// (the user turn must be final or some chat templates make the model emit a stray "assistant" line).
 /// <para>Budget = NumCtx − reply reserve − fixed parts. The reserve is min(1024, NumCtx/4). The correction factor scales
 /// the PROMPT estimate (our estimate × factor), never the reserve. Trimming order: never the newest message; oldest history
 /// turns first (the greeting is an ordinary turn); then the examples; and only then a clear error. The system prompt is never cut.</para>
@@ -127,8 +127,10 @@ public sealed partial class PromptBuilder(ITokenCounter counter)
         };
         messages.AddRange(exampleMessages);
         messages.AddRange(history);
-        messages.Add(newest);
+        // The post-history instruction goes just BEFORE the newest user message: chat templates (llama3.x on Ollama) only
+        // emit the assistant header when the last message is a user turn, otherwise the model writes "assistant" itself.
         messages.Add(new ChatMessage(ChatRole.System, post));
+        messages.Add(newest);
 
         int estimate = messages.Sum(m => counter.Count(m.Text ?? "") + MessageOverhead);
         return new PromptResult(messages, estimate, older.Count - history.Count, hasExamples && dropExamples);

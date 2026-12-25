@@ -35,14 +35,30 @@ public sealed class PromptBuilderTests
     }
 
     [Fact]
-    public void Order_is_system_examples_history_newest_then_the_post_history_instruction_last()
+    public void Order_is_system_examples_history_then_the_post_history_instruction_then_the_newest_user_message_last()
     {
         var c = Char(examples: [new Turn("user", "exq"), new Turn("assistant", "exa")]);
         var r = Build(c, [Msg(Role.Assistant, "greeting"), Msg(Role.User, "hello")]);
 
-        Assert.Equal([ChatRole.System, ChatRole.User, ChatRole.Assistant, ChatRole.Assistant, ChatRole.User, ChatRole.System],
+        Assert.Equal([ChatRole.System, ChatRole.User, ChatRole.Assistant, ChatRole.Assistant, ChatRole.System, ChatRole.User],
             r.Messages.Select(m => m.Role));
-        Assert.Equal(["SYS", "exq", "exa", "greeting", "hello", "POST"], r.Messages.Select(m => m.Text));
+        Assert.Equal(["SYS", "exq", "exa", "greeting", "POST", "hello"], r.Messages.Select(m => m.Text));
+    }
+
+    private static void AssertUserLastAndPostSecondToLast(PromptResult r)
+    {
+        Assert.Equal(ChatRole.User, r.Messages[^1].Role);
+        Assert.Equal(ChatRole.System, r.Messages[^2].Role);
+        Assert.Equal("POST", r.Messages[^2].Text);
+    }
+
+    [Fact]
+    public void The_last_message_is_always_the_newest_user_message_with_post_history_just_before_it()
+    {
+        AssertUserLastAndPostSecondToLast(Build(Char(), [Msg(Role.User, "hello")]));
+        AssertUserLastAndPostSecondToLast(Build(Char(), Chat(6), numCtx: 500));   // after trimming
+        var unknown = new JsonObject { ["data"] = new JsonObject { ["mes_example"] = "{{user}}: hi\n{{char}}: hey" } };
+        AssertUserLastAndPostSecondToLast(Build(Char(unknown: unknown), [Msg(Role.User, "hello")]));   // raw mes_example
     }
 
     [Fact]
@@ -54,7 +70,7 @@ public sealed class PromptBuilderTests
         string[] kept = r.Messages.Skip(1).Take(r.Messages.Count - 3).Select(m => m.Text![0].ToString()).ToArray();
         Assert.Equal(["d", "e", "f"], kept);   // a, b, c (the greeting) dropped
         Assert.Equal(3, r.DroppedHistoryTurns);
-        Assert.Equal("n", r.Messages[^2].Text![0].ToString());   // the newest is always kept
+        Assert.Equal("n", r.Messages[^1].Text![0].ToString());   // the newest is always kept
     }
 
     [Fact]
@@ -155,7 +171,7 @@ public sealed class PromptBuilderTests
         var r = Build(c, [Msg(Role.User, "hi")], template: "I am {{char}}. {{description}} {{scenario}}");
 
         Assert.Equal("I am Mira. Mira likes {{FOO}} Alex arrives", r.Messages[0].Text);
-        Assert.Equal("Reply as Mira to Alex.", r.Messages[^1].Text);
+        Assert.Equal("Reply as Mira to Alex.", r.Messages[^2].Text);
     }
 
     [Fact]
