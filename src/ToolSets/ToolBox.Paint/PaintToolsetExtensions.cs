@@ -6,8 +6,7 @@ using ToolBox.Core.Toolsets;
 namespace ToolBox.Paint;
 
 /// <summary>
-/// The toolset's single public doorway (ADR-005). The canvas and write tools are here (P-D); rendering is P-E and
-/// the viewer P-F. The lifecycle loads and saves the painting.
+/// The toolset's single public doorway (ADR-005). The canvas, write tools (P-D) and view_canvas (P-E) are here; the viewer is P-F. The lifecycle loads and saves the painting.
 /// </summary>
 public static class PaintToolsetExtensions
 {
@@ -29,6 +28,9 @@ public static class PaintToolsetExtensions
         builder.Services.AddSingleton<PaintLimits>();
         builder.Services.AddSingleton(sp => new PaintPersistence(
             sp.GetRequiredService<PaintCanvas>(), sp.GetRequiredService<IToolsetStorage>(),
+            sp.GetService<TimeProvider>() ?? TimeProvider.System));
+        builder.Services.AddSingleton(sp => new PaintViewer(
+            sp.GetRequiredService<PaintCanvas>(), sp.GetRequiredService<PaintLimits>(),
             sp.GetService<TimeProvider>() ?? TimeProvider.System));
         builder.Services.AddSingleton<IToolsetLifecycle, PaintLifecycle>();
         builder.Services.AddToolsetDescriptor(name: "Paint", description: Description);

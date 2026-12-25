@@ -16,8 +16,9 @@ public class PaintToolsTests
 
     private static (PaintTools Tools, PaintCanvas Canvas) Make()
     {
-        var canvas = new PaintCanvas(new PaintLimits(new FakeSource()));
-        return (new PaintTools(canvas), canvas);
+        var limits = new PaintLimits(new FakeSource());
+        var canvas = new PaintCanvas(limits);
+        return (new PaintTools(canvas, new PaintViewer(canvas, limits)), canvas);
     }
 
     private static MethodInfo[] ToolMethods() =>
@@ -25,14 +26,14 @@ public class PaintToolsTests
             .Where(m => m.GetCustomAttribute<McpServerToolAttribute>() is not null)];
 
     [Fact]
-    public void Seven_tools_every_tool_and_parameter_is_described()
+    public void Eight_tools_every_tool_and_parameter_is_described()
     {
         var tools = ToolMethods();
-        Assert.Equal(7, tools.Length);
+        Assert.Equal(8, tools.Length);
         foreach (var t in tools)
         {
             Assert.False(string.IsNullOrWhiteSpace(t.GetCustomAttribute<DescriptionAttribute>()?.Description), t.Name);
-            foreach (var p in t.GetParameters())
+            foreach (var p in t.GetParameters().Where(p => p.ParameterType != typeof(CancellationToken)))
                 Assert.False(string.IsNullOrWhiteSpace(p.GetCustomAttribute<DescriptionAttribute>()?.Description), $"{t.Name}.{p.Name}");
         }
         foreach (var p in typeof(PaintPoint).GetProperties())
@@ -43,7 +44,7 @@ public class PaintToolsTests
     public void Tool_names_are_the_documented_ones()
     {
         var names = ToolMethods().Select(m => m.GetCustomAttribute<McpServerToolAttribute>()!.Name).Order().ToArray<string?>();
-        Assert.Equal(new string?[] {"canvas_info", "fill_ellipse", "fill_rect", "gradient", "new_canvas", "stroke", "undo"}, names);
+        Assert.Equal(new string?[] {"canvas_info", "fill_ellipse", "fill_rect", "gradient", "new_canvas", "stroke", "undo", "view_canvas"}, names);
     }
 
     [Fact]
@@ -86,6 +87,8 @@ public class PaintToolsTests
         var info = t.CanvasInfo();
         Assert.Contains("1000 x 1000", info);
         Assert.Contains("1/10000 strokes", info);
+        Assert.Contains("revision 1", info);
+        Assert.Contains("view_canvas: default 512 px, up to 1024x1024 px", info);
     }
 
     [Fact]

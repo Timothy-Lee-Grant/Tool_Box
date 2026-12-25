@@ -1,22 +1,23 @@
 using System.ComponentModel;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using ToolBox.Core;
 
 namespace ToolBox.Paint;
 
 /// <summary>
-/// Paint's tools. Every write adds exactly one stroke (or resets/undoes), returns one short line, and never an
+/// Paint's tools. Every write adds exactly one stroke (or resets/undoes) and returns one short line; only view_canvas returns an
 /// image. Bad input comes back as "refused: ..." text the agent can act on, not an exception.
 /// </summary>
 [McpServerToolType]
-public sealed class PaintTools(PaintCanvas canvas)
+public sealed class PaintTools(PaintCanvas canvas, PaintViewer viewer)
 {
     private const string Coords = "Coordinates are logical units: x 0 to 1000, y 0 to the canvas height (call canvas_info). Points may lie up to half the canvas size outside it (x -500 to 1500); drawing is clipped at the edge.";
 
     private static string Say(PaintResult r) => OutputLimiter.Limit(r.Message);
 
     [McpServerTool(Name = "canvas_info")]
-    [Description("Report the canvas size in logical units, background, stroke count and limits. Call this first.")]
+    [Description("Report the canvas size in logical units, background, revision, stroke count, limits and the image size view_canvas will give. Call this first.")]
     public string CanvasInfo() => OutputLimiter.Limit(canvas.Describe());
 
     [McpServerTool(Name = "new_canvas")]
@@ -53,8 +54,9 @@ public sealed class PaintTools(PaintCanvas canvas)
         => Say(canvas.AddStroke(StrokeKind.Ellipse, [new(x1, y1), new(x2, y2)], color, opacity));
 
     [McpServerTool(Name = "gradient")]
-    [Description("Fill with a gradient from color to color2 along an axis. Fills the whole canvas unless all four " +
-                 "rect parameters are given. One call is one stroke. " + Coords)]
+    [Description("Fill with a gradient from color to color2. Linear: color at point 1 to color2 at point 2, clamped beyond both ends. " +
+                 "Radial: point 1 is the centre, the distance from point 1 to point 2 is the radius, color at the centre to color2 at the radius and beyond. " +
+                 "Fills the whole canvas unless all four rect parameters are given. One call is one stroke. " + Coords)]
     public string Gradient(
         [Description("Axis start X (linear) or centre X (radial).")] double x1,
         [Description("Axis start Y (linear) or centre Y (radial).")] double y1,
@@ -75,6 +77,21 @@ public sealed class PaintTools(PaintCanvas canvas)
             return Say(PaintResult.Rejected("give all four rect values (rectX1, rectY1, rectX2, rectY2) or none."));
         if (given == 4) { points.Add(new(rectX1!.Value, rectY1!.Value)); points.Add(new(rectX2!.Value, rectY2!.Value)); }
         return Say(canvas.AddStroke(StrokeKind.Gradient, points, color, opacity, 0, color2, shape));
+    }
+
+    [McpServerTool(Name = "view_canvas")]
+    [Description("See the painting. Returns a text block (size, revision, stroke count, background, dominant colours) " +
+                 "followed by a PNG image, rendered from the strokes in drawing order. The revision tells you whether your " +
+                 "latest stroke is in the picture. Images cost tokens, so the default is small. If the image cannot be made " +
+                 "in time or under 1 MB you get the text only, with the reason.")]
+    public async Task<IEnumerable<ContentBlock>> ViewCanvas(
+        [Description("Longest side of the image in pixels. Default 512; clamped to 16 up to 1024 (less if the maxImagePixels setting is lower), and the text says what was rendered. The aspect ratio is kept.")] int max_size = PaintViewer.DefaultSide,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await viewer.ViewAsync(max_size, cancellationToken).ConfigureAwait(false);
+        List<ContentBlock> blocks = [new TextContentBlock { Text = result.Text }];
+        if (result.Png is not null) blocks.Add(ImageContentBlock.FromBytes(result.Png, "image/png"));
+        return blocks;
     }
 
     [McpServerTool(Name = "undo")]
