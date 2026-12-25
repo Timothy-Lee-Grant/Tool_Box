@@ -8,6 +8,8 @@ namespace ToolBox.Paint;
 public sealed class PaintCanvas(PaintLimits limits)
 {
     public const int LogicalWidth = 1000;
+    /// <summary>Points may sit this far outside the canvas (half its size on each side); rendering clips at the edge.</summary>
+    public static double MarginFor(double size) => size / 2;
     public const double MinWidth = 0.5, MaxWidth = 200;
     private const int MaxCoordinateErrors = 5;
 
@@ -93,8 +95,8 @@ public sealed class PaintCanvas(PaintLimits limits)
         int n = points.Count;
         switch (kind)
         {
-            case StrokeKind.Path when n < 2:
-                errors.Add($"a stroke needs at least 2 points, got {n}."); break;
+            case StrokeKind.Path when n < 1:
+                errors.Add("a stroke needs at least 1 point (a single point paints a dab of the brush width), got 0."); break;
             case StrokeKind.Path when n > settings.MaxPointsPerStroke:
                 errors.Add($"stroke has {n} points, the limit is {settings.MaxPointsPerStroke}. Split it into several strokes."); break;
             case StrokeKind.Rect or StrokeKind.Ellipse when n != 2:
@@ -110,18 +112,21 @@ public sealed class PaintCanvas(PaintLimits limits)
         {
             var p = points[i];
             if (p is null || !double.IsFinite(p.X) || !double.IsFinite(p.Y) ||
-                p.X < 0 || p.X > LogicalWidth || p.Y < 0 || p.Y > height)
+                p.X < -MarginFor(LogicalWidth) || p.X > LogicalWidth + MarginFor(LogicalWidth) ||
+                p.Y < -MarginFor(height) || p.Y > height + MarginFor(height))
             {
                 coordErrors++;
                 errors.Add(p is null
                     ? $"point {i + 1} is missing."
-                    : $"point {i + 1} (x={p.X}, y={p.Y}) is outside the canvas (x 0 to {LogicalWidth}, y 0 to {height}).");
+                    : $"point {i + 1} (x={p.X}, y={p.Y}) is too far outside the canvas (allowed: x {-MarginFor(LogicalWidth)} to {LogicalWidth + MarginFor(LogicalWidth)}, y {-MarginFor(height)} to {height + MarginFor(height)}; the canvas itself is x 0 to {LogicalWidth}, y 0 to {height}).");
             }
         }
 
         if (errors.Count > 0) return PaintResult.Rejected(string.Join(" ", errors));
 
-        var stroke = new Stroke(kind, c, opacity, width, "round", [.. points], c2, shape);
+        // A single point is a dab: repeat it so the round brush draws a dot of the brush width.
+        var stored = kind == StrokeKind.Path && n == 1 ? [points[0], points[0]] : points.ToArray();
+        var stroke = new Stroke(kind, c, opacity, width, "round", [.. stored], c2, shape);
         PaintResult result;
         lock (_gate)
         {

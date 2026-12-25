@@ -11,7 +11,7 @@ namespace ToolBox.Paint;
 [McpServerToolType]
 public sealed class PaintTools(PaintCanvas canvas)
 {
-    private const string Coords = "Coordinates are logical units: x 0 to 1000, y 0 to the canvas height (call canvas_info).";
+    private const string Coords = "Coordinates are logical units: x 0 to 1000, y 0 to the canvas height (call canvas_info). Points may lie up to half the canvas size outside it (x -500 to 1500); drawing is clipped at the edge.";
 
     private static string Say(PaintResult r) => OutputLimiter.Limit(r.Message);
 
@@ -28,7 +28,7 @@ public sealed class PaintTools(PaintCanvas canvas)
     [McpServerTool(Name = "stroke")]
     [Description("Draw a round-brush polyline through the points. One call is one stroke. " + Coords)]
     public string Stroke(
-        [Description("The path, 2 or more points in order.")] PaintPoint[] points,
+        [Description("The path, 1 or more points in order. One point paints a dab of the brush width.")] PaintPoint[] points,
         [Description("Colour as #RRGGBB or #RRGGBBAA.")] string color,
         [Description("Brush width in logical units, 0.5 to 200. Default 4.")] double width = 4,
         [Description("Opacity 0 (clear) to 1 (solid). Default 1.")] double opacity = 1)
