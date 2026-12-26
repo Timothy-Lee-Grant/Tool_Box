@@ -62,7 +62,16 @@ internal sealed class AdminWriteService
         if (!_roster.TryGetEntry(canonical, out var entry)) return null;
         SettingsCheck check = SettingsChecks.Run(entry, settings);
         if (check.Threw) return AdminProblems.SettingsValidatorFailed(check.ThrewType!);
-        return check.Errors.Count > 0 ? AdminProblems.InvalidSettings(check.Errors) : null;
+        if (check.Errors.Count > 0) return AdminProblems.InvalidSettings(check.Errors);
+
+        // Paint's viewerPort must not collide with a port the host owns; Paint cannot see the table (P-F).
+        if (canonical == ToolBox.Paint.PaintLimits.ToolsetId
+            && settings.TryGetValue(ToolBox.Paint.PaintSettings.ViewerPortSpec.Key, out var vp)
+            && vp.ValueKind == JsonValueKind.Number && vp.TryGetInt32(out int port)
+            && Ports.PaintViewerPortCheck.FindClash(_configuration, port) is { } clash)
+            return AdminProblems.InvalidSettings([new(ToolBox.Paint.PaintSettings.ViewerPortSpec.Key,
+                $"port {port} is already used by {clash}; choose another port")]);
+        return null;
     }
 
     public Task<IResult> SetEnabledAsync(string canonicalId, bool enabled, CancellationToken ct) =>

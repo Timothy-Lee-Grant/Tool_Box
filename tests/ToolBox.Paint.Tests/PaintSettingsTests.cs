@@ -76,4 +76,19 @@ public class PaintSettingsTests
         foreach (var spec in PaintSettings.All)
             Assert.InRange(spec.Default, spec.Min, spec.Ceiling);
     }
+
+    [Fact]
+    public void ViewerPort_is_unset_by_default_and_read_when_in_range()
+    {
+        Assert.Null(PaintSettings.From(Settings("{}")).ViewerPort);
+        Assert.Equal(9100, PaintSettings.From(Settings("""{"viewerPort": 9100}""")).ViewerPort);
+        Assert.Null(PaintSettings.From(Settings("""{"viewerPort": 80}""")).ViewerPort);
+    }
+
+    [Theory]
+    [InlineData("""{"viewerPort": 80}""")]
+    [InlineData("""{"viewerPort": 0}""")]
+    [InlineData("""{"viewerPort": "9000"}""")]
+    public void ViewerPort_outside_1024_to_65535_is_rejected(string json) =>
+        Assert.Equal("viewerPort", Assert.Single(PaintSettings.Validate(Settings(json))).Key);
 }

@@ -217,6 +217,7 @@ Defined in one place, `src/ToolBox.Host/Ports/PortTable.cs`. Every port and bind
 | Service | Default port | Default bind | Config keys | Env vars | If the port is taken |
 |---|---|---|---|---|---|
 | MCP + `/health` (`/mcp`) | 8080 | `127.0.0.1` | `Ports:Mcp:Port`, `Ports:Mcp:Address` | `TOOLBOX_Ports__Mcp__Port`, `TOOLBOX_Ports__Mcp__Address` | **Fail fast:** one stderr line naming the service, port and key, exit code 3 |
+| Paint live viewer (#168, step 2: port reserved, listener comes in step 3) | 8096 | `127.0.0.1` | `Ports:PaintViewer:Port`, `Ports:PaintViewer:Address`; the Paint setting `viewerPort` overrides the port (applies on the next Paint off/on; a PUT equal to the MCP, admin or Voxel viewer port is refused) | `TOOLBOX_Ports__PaintViewer__Port`, `TOOLBOX_Ports__PaintViewer__Address` | **Degrade visibly** (planned): MCP keeps running, `components.paintViewer` shows unavailable |
 | Admin API (`/api/v1`, #35/#36) | 8095 | `127.0.0.1` (non-loopback is refused at startup) | `Ports:Admin:Port`, `Ports:Admin:Address` | `TOOLBOX_Ports__Admin__Port`, `TOOLBOX_Ports__Admin__Address` | **Fail fast:** same as MCP, naming `Ports:Admin:Port`, exit code 3. HTTP mode only; stdio never opens it |
 | Voxel viewer feed (`/voxel/`) | 8090 | `127.0.0.1` (answers `127.0.0.1` and `localhost`) | `Ports:Viewer:Port`, `Ports:Viewer:Address` | `TOOLBOX_Ports__Viewer__Port`, `TOOLBOX_Ports__Viewer__Address` | **Degrade visibly:** MCP keeps running, `/health` shows `components.viewer = "unavailable: port 8090 in use"` |
 | MCP over stdio | none | none | none | none | stdout is reserved for protocol messages; logs go to stderr (ADR-004) |
@@ -381,7 +382,7 @@ flowchart TB
   P4["4. Command line: --Ports:Mcp:Port=9000"]
   P5["5. TOOLBOX_ env: TOOLBOX_Ports__Mcp__Port"]
   P6["6. appsettings.json"]
-  P7["7. PortTable code defaults<br/>Mcp 8080 · Admin 8095 · Viewer 8090 · bind 127.0.0.1"]
+  P7["7. PortTable code defaults<br/>Mcp 8080 · Admin 8095 · Viewer 8090 · PaintViewer 8096 · bind 127.0.0.1"]
   P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7
 ```
 

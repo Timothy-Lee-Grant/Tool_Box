@@ -156,6 +156,27 @@ public sealed class PaintHostTests : IDisposable
     }
 
     [Fact]
+    public async Task A_viewerPort_equal_to_the_MCP_port_is_rejected_by_the_real_PUT_naming_the_clash()
+    {
+        await StartAsync();
+        var response = await PutAsync("/toolsets/paint/settings", """{"viewerPort":8080}""");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        string text = await response.Content.ReadAsStringAsync();
+        Assert.Contains("viewerPort", text);
+        Assert.Contains("MCP", text);
+    }
+
+    [Fact]
+    public async Task A_free_viewerPort_is_accepted_by_the_real_PUT()
+    {
+        await StartAsync();
+        var response = await PutAsync("/toolsets/paint/settings", """{"viewerPort":47123}""");
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+    }
+
+    [Fact]
     public async Task A_valid_settings_change_reaches_the_running_toolset_on_its_next_read_without_trimming()
     {
         await StartAsync();
