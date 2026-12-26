@@ -14,6 +14,7 @@ internal static class PortTable
     public const string Mcp = "Mcp";
     public const string Admin = "Admin";
     public const string Viewer = "Viewer";
+    public const string PaintViewer = "PaintViewer";
 
     public const string LoopbackAddress = "127.0.0.1";
 
@@ -25,6 +26,8 @@ internal static class PortTable
         ["Ports:Admin:Address"] = LoopbackAddress,
         ["Ports:Viewer:Port"] = "8090",
         ["Ports:Viewer:Address"] = LoopbackAddress,
+        ["Ports:PaintViewer:Port"] = "8096",
+        ["Ports:PaintViewer:Address"] = LoopbackAddress,
     };
 
     public static string PortKey(string service) => $"Ports:{service}:Port";
