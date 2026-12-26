@@ -10,7 +10,7 @@ namespace ToolBox.Paint;
 /// image. Bad input comes back as "refused: ..." text the agent can act on, not an exception.
 /// </summary>
 [McpServerToolType]
-public sealed class PaintTools(PaintCanvas canvas, PaintViewer viewer)
+public sealed class PaintTools(PaintCanvas canvas, PaintViewer viewer, ToolBox.Paint.Live.PaintLiveViewer? live = null)
 {
     private const string Coords = "Coordinates are logical units: x 0 to 1000, y 0 to the canvas height (call canvas_info). Points may lie up to half the canvas size outside it (x -500 to 1500); drawing is clipped at the edge.";
 
@@ -18,7 +18,8 @@ public sealed class PaintTools(PaintCanvas canvas, PaintViewer viewer)
 
     [McpServerTool(Name = "canvas_info")]
     [Description("Report the canvas size in logical units, background, revision, stroke count, limits and the image size view_canvas will give. Call this first.")]
-    public string CanvasInfo() => OutputLimiter.Limit(canvas.Describe());
+    public string CanvasInfo() =>
+        OutputLimiter.Limit(canvas.Describe() + (live?.Url is { } url ? $" Live viewer: {url}" : ""));
 
     [McpServerTool(Name = "new_canvas")]
     [Description("Start over: removes every stroke and sets the background. Size comes from settings, not from here.")]
