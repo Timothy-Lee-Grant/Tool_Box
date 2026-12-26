@@ -58,6 +58,12 @@ jobs:
           mkdir -p "$TOOLBOX_SCREENSHOT_DIR"
           dotnet test --no-build --configuration Release --filter "Category!=E2E"
 
+      # #168: the Paint live viewer's drawing rules (draw.mjs) are pinned by the same golden
+      # fixture PaintRenderer is tested against. Node's built-in runner only: no package.json,
+      # no npm install. The runner's preinstalled Node is enough.
+      - name: Paint viewer drawing rules
+        run: node --test tests/ToolBox.Paint.Tests/Golden/rules.test.mjs
+
       - name: Upload GUI screenshots
         if: always()
         uses: actions/upload-artifact@v4
