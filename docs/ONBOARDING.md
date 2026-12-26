@@ -102,7 +102,7 @@ A task code says nothing about size or risk. It's a name.
 | **Brainstorm 001 … 006** | Speculative idea documents | `Documentation/Brainstorms/` |
 | **Lecture NNN** | A teaching document (two series, see §13) | `Documentation/Learning/`, `Claude outputs/human_lectures/` |
 | **Spike** | A throwaway experiment that answers one risky question before real work (e.g. #163 tried two drawing libraries) | the issue's comments + an ADR |
-| **stage-N labels** | Where an issue is in its life (§7) | `CLAUDE.md` |
+| **stage-N labels** | Where an issue is in its life (§7); set by the agent as a status display, decided by your comments | `CLAUDE.md` |
 | **Low / High tier** | How much autonomy a change gets (§8) | `CLAUDE.md`, `.github/CODEOWNERS` |
 | **Session notes** | The comment every agent run ends with: what changed, decisions, next step, "System state now" | `CLAUDE.md` |
 | **Timothy summary** | 5 lines inside session notes: what / why / risk / verify / learn | `CLAUDE.md` |
@@ -250,20 +250,20 @@ Claude #1 and #2 read the repo. Claude #3 doesn't, unless it's linked to your co
 Every piece of work is a GitHub issue. The issue **is** the task's memory: agents keep no notes elsewhere, so a fresh agent can pick up any issue by reading it.
 
 ```
-stage-1-design      Timothy writes the goal            agent: clarifying questions only
+1 design      issue body: Timothy writes the goal    agent: clarifying questions only
       │
-stage-2-discussion  options and trade-offs             agent: discuss, recommend; no plan, no code
-      │             (you answer its questions)
-stage-3-plan        numbered step plan                 agent (planner subagent): plan only
-      │             you reply: @claude APPROVED step 1
-stage-4-implement   one PR per approved step           agent: implement, open PR into next,
-      │                                                       arm auto-merge, stop
-stage-5-verify      evidence it works                  agent (reviewer subagent); you run manual checks
+2 discussion  @claude lets discuss / your answers    agent: discuss, recommend; no plan, no code
       │
-   closed           Timothy closes after merge ("Ready to close")
+3 plan        @claude write the plan                 agent (planner subagent): plan only
+      │       you reply: @claude APPROVED step 1
+4 implement   one PR per approved step               agent: implement, open PR into next,
+      │                                                     arm auto-merge, stop
+5 verify      @claude verify                         agent (reviewer subagent); you run manual checks
+      │
+   closed     Timothy closes after merge ("Ready to close")
 ```
 
-You move an issue by changing its label, then commenting `@claude ...`. No stage label means stage 2.
+**Your comments move the issue; you never touch a stage label.** The agent reads your latest `@claude` comment to decide the stage (anything unclear counts as discussion). At the end of each run it sets the matching `stage-*` label itself, purely so `gh issue list` shows where each issue stands. It never reads that label as an instruction, and a label never counts as approval.
 
 ### What starts implementation
 
@@ -275,11 +275,13 @@ Only a comment **from the owner** whose **first line starts with `APPROVED`**, w
 
 ```
 @claude lets discuss                    start stage 2
+@claude write the plan                  stage 3: numbered plan, no code
 @claude <answers to its questions>      steer the discussion
 @claude APPROVED step 1                 start implementation (first line!)
 @claude APPROVED steps 2-3              several steps in one PR (if the plan allows)
 @claude APPROVED fast-track             small Low-tier fix in one run
 @claude continue step 1                 resume after CI finished
+@claude verify                          stage 5: evidence and review
 ```
 
 ### Things that trip people up

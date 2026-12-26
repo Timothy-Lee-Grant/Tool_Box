@@ -2,7 +2,7 @@
 
 Moved here from `CLAUDE.md` on 2026-11-06 (issue-driven workflow, ADR-013) so it is only loaded when a task actually writes into `Documentation/` or touches `persona.md`, instead of on every agent session. Content is unchanged apart from the note directly below.
 
-> **Note (2026-11-06):** new implementation work is planned and tracked in **GitHub issues** — the five stages below map one-to-one onto issue labels (see `docs/AI_WORKFLOW.md`). Plans 001–005 in `Documentation/ImplementationPlans/` stay as the historic record. Brainstorms, Learning lectures and SkillGapAnalysis documents continue exactly as described here.
+> **Note (2026-11-06):** new implementation work is planned and tracked in **GitHub issues** — the five stages below are driven by Timothy's `@claude` comments, and the agent mirrors the current stage in a `stage-*` label (see `docs/AI_WORKFLOW.md`). Plans 001–005 in `Documentation/ImplementationPlans/` stay as the historic record. Brainstorms, Learning lectures and SkillGapAnalysis documents continue exactly as described here.
 
 ## Rules 
 - When you generate a markdown file, it should be in the format of (number of sequence in folder)-(Title). This way it is easy to organize the documents in time sequenced order. To keep the ordering, the (number of sequence in folder) should be three digits (eg, 001, 002, 003, ..., 035, etc). Then in the document, you should have the first line telling the time of creation in the format of Year_Month_Day_Hour_Min-(Title), where min hour day month year are all numbers so the organization is easy.

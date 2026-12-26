@@ -48,7 +48,7 @@ jobs:
                If nothing comes back, stop without doing anything else.
             2. Claim the issue: gh issue edit <n> --remove-label "claude:queued" --add-label "claude:working"
             3. Read it in full: gh issue view <n> --comments
-            4. Do exactly what the issue's stage-* label allows (CLAUDE.md, "How work happens").
+            4. Do exactly what the owner's latest instruction allows (CLAUDE.md, "How work happens"), and set the matching stage-* label as status.
                Never push to main. Any code goes on branch claude/issue-<n>-<slug>, with a PR into next.
             5. Finish with a "## Session notes" comment, then:
                gh issue edit <n> --remove-label "claude:working"

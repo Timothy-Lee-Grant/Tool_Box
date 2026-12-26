@@ -27,10 +27,10 @@ Between shaping and acceptance there are no human clicks for low-risk work.
 
 ```mermaid
 flowchart LR
-  A[Issue: stage-1/2<br/>Timothy shapes the goal] --> B["Plan posted<br/>stage-3-plan"]
+  A["Issue body + discussion comments<br/>Timothy shapes the goal"] --> B["@claude write the plan<br/>plan posted"]
   B --> C{"@claude APPROVED ..."<br/>first line, owner comment}
   C -- no --> B
-  C -- yes --> D[stage-4-implement<br/>one PR per run into next]
+  C -- yes --> D[Implement<br/>one PR per run into next]
   D --> E{Touches a high-risk path?}
   E -- no --> F[CI green + branch up to date]
   E -- yes --> G[needs-timothy<br/>GitHub waits for code-owner review]
@@ -44,14 +44,18 @@ Every run ends with a `## Session notes` comment. The next run reads it, so noth
 ## Approval
 Approval is a comment on the issue whose **first line starts with `APPROVED`** (written `@claude APPROVED ...` because runs start on `@claude`), authored by the repo owner. The agent checks `authorAssociation == OWNER`. A label never counts, because labels can be changed by agents. A new plan comment cancels earlier approvals, and approval covers only the steps it names. For small Low-tier work, `@claude APPROVED fast-track` lets the agent discuss, plan and implement in one run; if the plan touches any High-tier path, the agent stops at the plan instead (see `CLAUDE.md`).
 
-## Stages are labels
-| Label | What Claude may do |
-|---|---|
-| `stage-1-design` | ask clarifying questions |
-| `stage-2-discussion` (or no stage label) | discuss options; no code |
-| `stage-3-plan` | post and revise a numbered plan; no code |
-| `stage-4-implement` | implement the next approved step, open one PR, stop |
-| `stage-5-verify` | show evidence; independent review |
+## Stages come from your comments
+Your latest `@claude` comment decides the stage. You never move a label by hand.
+
+| You write | Stage | What Claude may do | Label Claude sets afterwards |
+|---|---|---|---|
+| the issue body (the goal) | 1, design | ask clarifying questions | `stage-1-design` |
+| questions, answers, `@claude lets discuss` (the default) | 2, discussion | discuss options; no plan, no code | `stage-2-discussion` |
+| `@claude write the plan` / `update step 3` | 3, plan | post or revise a numbered plan; no code | `stage-3-plan` |
+| `@claude APPROVED step N` (first line) | 4, implement | implement the approved steps, open one PR, stop | `stage-4-implement` |
+| `@claude verify` | 5, verify | show evidence; independent review | `stage-5-verify` |
+
+A comment that could mean more than one stage is treated as discussion, and Claude asks. The `stage-*` labels are only a **status display**: Claude sets the matching one at the end of each run so the issue list shows where everything stands (`gh issue list --label stage-3-plan`), but it never reads a label to decide what it may do, and a label is never approval.
 
 Other labels: `needs-timothy` (Claude is blocked on you) and `claude:paused` (kill switch, see below).
 
@@ -89,7 +93,7 @@ The ruleset blocks direct pushes to `next`, so a sync is a PR: `gh pr create --b
 
 ## Talking to Claude
 - `@claude what are the trade-offs between a tag and a legacy folder here?`
-- `@claude plan this` (after moving the label to `stage-3-plan`)
+- `@claude write the plan` (no label to move: the comment is the instruction)
 - `@claude APPROVED do step 2` (first line; this is the only thing that starts implementation)
 - On a PR line: `@claude why is this a singleton?`
 

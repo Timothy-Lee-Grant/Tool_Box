@@ -1,7 +1,8 @@
 # Interactive agent: Claude answers when you talk to it on an issue or PR.
 #   - comment "@claude ..." on an issue, PR, or review
 #   - or add the `claude` label to an issue to hand it over
-# Claude reads CLAUDE.md, then the whole issue thread, then acts according to the issue's stage-* label.
+# Claude reads CLAUDE.md, then the whole issue thread; your latest @claude comment decides the stage (CLAUDE.md, "How work happens").
+# stage-* labels are a status display the agent sets at the end of a run, never an instruction.
 # Only users with write access can trigger it (the action checks this), so comments from the public are ignored.
 #
 # NOTE: issue and comment events always run the copy of this file on the DEFAULT branch (main).

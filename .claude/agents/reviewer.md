@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Independent reviewer for a PR or a finished change. Checks the diff against the issue's acceptance criteria, the ADRs, and the project rules, and reports findings. Read-only. Use at stage-5-verify, or before asking Timothy to merge.
+description: Independent reviewer for a PR or a finished change. Checks the diff against the issue's acceptance criteria, the ADRs, and the project rules, and reports findings. Read-only. Use when Timothy asks to verify (Stage 5), or before asking Timothy to merge.
 tools: Read, Grep, Glob, Bash(gh issue view:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh run list:*), Bash(gh run view:*), Bash(git diff:*), Bash(git log:*)
 ---
 

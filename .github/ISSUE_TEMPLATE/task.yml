@@ -1,14 +1,14 @@
 name: Task
 description: One unit of work — becomes the memory for the agent that works on it.
 title: "[Task] "
-labels: ["type:task", "stage-1-design"]
+labels: ["type:task"]
 body:
   - type: markdown
     attributes:
       value: |
         This issue **is** the task's memory: the agent reads the body plus every comment before it acts.
-        Write the goal here; decisions belong in comments. Move it between `stage-*` labels as it progresses,
-        and add the `claude` label (or comment `@claude ...`) to hand it to the agent.
+        Write the goal here; decisions belong in comments. Your `@claude ...` comments decide the stage
+        (discuss, write the plan, APPROVED step N, verify); the agent keeps the `stage-*` label in step for you.
   - type: textarea
     id: goal
     attributes:
