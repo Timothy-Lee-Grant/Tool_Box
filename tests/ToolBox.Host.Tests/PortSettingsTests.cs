@@ -28,6 +28,7 @@ public class PortSettingsTests
         Assert.Equal((8080, IPAddress.Loopback), (s.Mcp.Port, s.Mcp.Address));
         Assert.Equal((8095, IPAddress.Loopback), (s.Admin.Port, s.Admin.Address));
         Assert.Equal((8090, IPAddress.Loopback), (s.Viewer.Port, s.Viewer.Address));
+        Assert.Equal((8096, IPAddress.Loopback), (s.PaintViewer.Port, s.PaintViewer.Address));
         Assert.Equal("http://127.0.0.1:8080", s.Mcp.Url);
     }
 
@@ -72,6 +73,33 @@ public class PortSettingsTests
         Assert.Contains("MCP", ex.Message);
         Assert.Contains("viewer", ex.Message);
         Assert.Contains("8080", ex.Message);
+    }
+
+    [Fact]
+    public void PaintViewerOnAnotherServicesPort_Fails()
+    {
+        var ex = Assert.Throws<PortConfigurationException>(
+            () => Resolve(Layer(("Ports:PaintViewer:Port", "8090"))));
+
+        Assert.Contains("Paint viewer", ex.Message);
+        Assert.Contains("8090", ex.Message);
+    }
+
+    [Theory]
+    [InlineData(8080, "MCP")]
+    [InlineData(8095, "admin API")]
+    [InlineData(8090, "Voxel viewer")]
+    public void PaintViewerPortCheck_NamesTheServiceUsingThePort(int port, string expected) =>
+        Assert.Contains(expected, PaintViewerPortCheck.FindClash(new ConfigurationBuilder().Build(), port));
+
+    [Fact]
+    public void PaintViewerPortCheck_UsesConfiguredPortsAndAllowsFreeOnes()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(Layer(("Ports:Mcp:Port", "9000"))).Build();
+
+        Assert.Contains("Ports:Mcp:Port", PaintViewerPortCheck.FindClash(config, 9000));
+        Assert.Null(PaintViewerPortCheck.FindClash(config, 8080));
+        Assert.Null(PaintViewerPortCheck.FindClash(config, 8096));
     }
 
     [Fact]

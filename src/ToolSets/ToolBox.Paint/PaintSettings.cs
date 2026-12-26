@@ -9,7 +9,7 @@ namespace ToolBox.Paint;
 /// looping agent growing a canvas without bound. A missing key means "default" (ADR-032).
 /// </summary>
 public sealed record PaintSettings(
-    int CanvasWidth, int CanvasHeight, int MaxStrokes, int MaxPointsPerStroke, int MaxImagePixels)
+    int CanvasWidth, int CanvasHeight, int MaxStrokes, int MaxPointsPerStroke, int MaxImagePixels, int? ViewerPort = null)
 {
     /// <summary>One setting: its JSON key and its allowed range.</summary>
     public sealed record Spec(string Key, int Default, int Min, int Ceiling);
@@ -21,7 +21,14 @@ public sealed record PaintSettings(
     /// <summary>Caps what view_canvas returns (P-E).</summary>
     public static readonly Spec ImagePixels = new("maxImagePixels", 1_048_576, 4_096, 16_777_216);
 
-    public static readonly IReadOnlyList<Spec> All = [Width, Height, Strokes, Points, ImagePixels];
+    /// <summary>
+    /// The live viewer's port (P-F). Optional: unset means "use Ports:PaintViewer:Port". Applies the next time Paint is
+    /// switched off and on, because a listener binds once. Default documents the port table's value but is not applied (null means unset). The Host also checks it
+    /// against the MCP, admin and Voxel viewer ports, which this toolset cannot see.
+    /// </summary>
+    public static readonly Spec ViewerPortSpec = new("viewerPort", 8096, 1024, 65_535);
+
+    public static readonly IReadOnlyList<Spec> All = [Width, Height, Strokes, Points, ImagePixels, ViewerPortSpec];
 
     public static PaintSettings Defaults { get; } = new(
         Width.Default, Height.Default, Strokes.Default, Points.Default, ImagePixels.Default);
@@ -51,7 +58,8 @@ public sealed record PaintSettings(
     {
         int Pick(Spec s) =>
             settings.TryGetValue(s.Key, out var v) && TryInt(v, out int n) ? Math.Clamp(n, s.Min, s.Ceiling) : s.Default;
-        return new(Pick(Width), Pick(Height), Pick(Strokes), Pick(Points), Pick(ImagePixels));
+        return new(Pick(Width), Pick(Height), Pick(Strokes), Pick(Points), Pick(ImagePixels),
+            settings.TryGetValue(ViewerPortSpec.Key, out var vp) && TryInt(vp, out int port) && port >= ViewerPortSpec.Min && port <= ViewerPortSpec.Ceiling ? port : null);
     }
 
     private static bool TryInt(JsonElement v, out int n)
