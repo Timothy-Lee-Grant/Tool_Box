@@ -1,7 +1,7 @@
 name: Bug
 description: Something that worked, or should work, doesn't.
 title: "[Bug] "
-labels: ["type:bug", "stage-2-discussion"]
+labels: ["type:bug"]
 body:
   - type: textarea
     id: what

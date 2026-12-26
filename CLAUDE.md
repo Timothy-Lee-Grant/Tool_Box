@@ -29,13 +29,14 @@ Timothy Grant's MCP server platform. It's four things at once: a tool he uses ev
 
 ## How work happens
 1. **The issue is the task's memory.** Start every session by reading the whole issue — body *and* every comment. Don't keep task notes anywhere else.
-2. **The issue's `stage-*` label says what you're allowed to do** (these are the five stages of Timothy's planning process):
-   - `stage-1-design` — Timothy is still writing the goal. Ask clarifying questions only.
-   - `stage-2-discussion` — discuss trade-offs and options in comments. No code, no plan yet.
-   - `stage-3-plan` — post a numbered, step-by-step plan as a comment (delegate to the `planner` agent). No code until Timothy approves.
-   - `stage-4-implement` — implement the next approved step (see **Approval and autonomy** below), open one PR, then stop and report.
-   - `stage-5-verify` — show evidence it works (CI run, test output, screenshots/logs); use the `reviewer` agent.
-   No stage label → treat as `stage-2-discussion`.
+2. **Timothy's latest instruction decides the stage** (these are the five stages of Timothy's planning process). Look at the newest owner comment that mentions `@claude` (or the issue body, if there is none):
+   - **Stage 1, design** — the body is the goal. If it isn't clear enough to discuss, ask clarifying questions only.
+   - **Stage 2, discussion** — the default: questions, answers, "lets discuss", anything not listed below. Discuss trade-offs and options. No code, no plan yet.
+   - **Stage 3, plan** — the comment asks for a plan or a change to one ("write the plan", "plan this", "update step 3"). Post or revise a numbered, step-by-step plan as a comment (delegate to the `planner` agent). No code.
+   - **Stage 4, implement** — the comment's first line starts with `APPROVED` (see **Approval and autonomy** below), or says `continue` on an approved step. Implement only the approved steps, open one PR, then stop and report.
+   - **Stage 5, verify** — the comment asks you to verify or review. Show evidence it works (CI run, test output, screenshots/logs); use the `reviewer` agent.
+   If a comment could mean more than one stage, treat it as stage 2 and ask.
+   **`stage-*` labels are a status display that you keep up to date, never an instruction.** Before you end a run, make sure the issue carries exactly one `stage-*` label matching where it now stands (asked clarifying questions → `stage-1-design`; discussed → `stage-2-discussion`; posted or revised a plan → `stage-3-plan`; opened a step's PR → `stage-4-implement`; posted verification evidence → `stage-5-verify`), e.g. `gh issue edit <n> --remove-label stage-2-discussion --add-label stage-3-plan`. Never read the label to decide what you may do, and never treat it as approval.
 3. **End every session with a comment headed `## Session notes`**: what changed, decisions made (and why), open questions, the exact next step, and one line: **System state now:** what works after this session that didn't before. That comment is how the next session (yours or another agent's) picks up the thread.
 4. **If you're blocked or something is ambiguous, ask in a comment, add the `needs-timothy` label, and stop.** Don't guess on architecture or anything that's hard to undo.
 5. **Let CI do the testing.** Build once before pushing; after that, push and read the CI results (`gh run list` / `gh run view --log-failed`) instead of re-running the full suite yourself — CI time costs no tokens. To check CI, use `gh run list --branch <branch>` and `gh run view <id> --log-failed` (not `gh pr checks`). If CI is still running when you finish, say so in the session notes and stop; don't wait.
@@ -47,7 +48,7 @@ Timothy Grant's MCP server platform. It's four things at once: a tool he uses ev
 ## Approval and autonomy (epic #84)
 **What counts as approval:** a comment on the issue whose first line starts with `APPROVED` (the comment is written `@claude APPROVED ...` because runs start on `@claude`), authored by an owner. Verify with `gh issue view <n> --json comments` and `authorAssociation == OWNER`; a label never counts, since labels can be changed by agents. "Not approved", or "approved" in the middle of a sentence, does not count. A new plan comment cancels earlier approvals. Approval covers only the steps it names.
 
-**Fast-track (Low tier only):** a comment from an owner whose first line starts with `APPROVED fast-track` (written `@claude APPROVED fast-track`) lets you discuss, plan and implement in one run, whatever the issue's `stage-*` label says. Verify it exactly like any other approval.
+**Fast-track (Low tier only):** a comment from an owner whose first line starts with `APPROVED fast-track` (written `@claude APPROVED fast-track`) lets you discuss, plan and implement in one run, whatever stage the issue was in. Verify it exactly like any other approval.
 - Write the discussion and the plan into the session notes, as stages 2 and 3 would, so the issue keeps the full record.
 - Check the risk tier **before pushing**. If the plan or the diff touches any High-tier path (see **Risk tiers**), fast-track does not apply: post the plan, add `needs-timothy`, and stop until a normal `APPROVED` arrives.
 - Otherwise finish like any approved step: one PR into `next`, auto-merge, stop.

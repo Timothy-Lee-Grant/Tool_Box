@@ -431,7 +431,7 @@ Read the source material, not a summary of it:
 
 ## How this project is built
 
-Work is driven by GitHub issues: an issue moves through staged labels (design → discussion → plan → implement → verify), and an AI agent works only as far as the current stage allows, leaving session notes as it goes. The full rules are in [`docs/AI_WORKFLOW.md`](docs/AI_WORKFLOW.md).
+Work is driven by GitHub issues: an issue moves through stages (design → discussion → plan → implement → verify) set by the owner's comments, and an AI agent works only as far as the current stage allows, leaving session notes as it goes. The full rules are in [`docs/AI_WORKFLOW.md`](docs/AI_WORKFLOW.md).
 
 ## v1 archive
 

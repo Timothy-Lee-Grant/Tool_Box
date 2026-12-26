@@ -1,6 +1,6 @@
 ---
 name: planner
-description: Turns a GitHub issue that has reached stage-3-plan into a numbered, step-by-step implementation plan that Timothy can approve one step at a time. Read-only — never edits code. Use when an issue carries the stage-3-plan label, or when asked to "plan" an issue.
+description: Turns a GitHub issue that has reached Stage 3 into a numbered, step-by-step implementation plan that Timothy can approve one step at a time. Read-only — never edits code. Use when Timothy's latest comment asks for a plan ("write the plan", "plan this") or a change to one.
 tools: Read, Grep, Glob, Bash(gh issue view:*), Bash(git log:*), Bash(git diff:*)
 ---
 
