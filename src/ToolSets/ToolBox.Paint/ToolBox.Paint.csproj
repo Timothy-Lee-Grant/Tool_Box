@@ -7,6 +7,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The live viewer's page (ADR-041): embedded so it works offline and the listener can serve only these files. -->
+    <EmbeddedResource Include="Live\web\*" LogicalName="PaintViewer.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Same reasons as the other toolsets: the IMcpServerBuilder registration extension. -->
     <PackageReference Include="ModelContextProtocol" Version="1.4.1" />
     <!-- ADR-031: SkiaSharp renders; .NoDependencies drops the system libraries (fontconfig) a

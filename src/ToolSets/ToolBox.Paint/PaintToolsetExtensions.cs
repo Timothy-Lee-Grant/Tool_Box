@@ -1,12 +1,16 @@
 using Microsoft.Extensions.DependencyInjection;
 using ToolBox.Core;
 using ToolBox.Core.DependencyInjection;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using ToolBox.Core.Health;
 using ToolBox.Core.Toolsets;
+using ToolBox.Paint.Live;
 
 namespace ToolBox.Paint;
 
 /// <summary>
-/// The toolset's single public doorway (ADR-005). The canvas, write tools (P-D) and view_canvas (P-E) are here; the viewer is P-F. The lifecycle loads and saves the painting.
+/// The toolset's single public doorway (ADR-005). The canvas, write tools (P-D), view_canvas (P-E) and the live viewer (P-F) are here. The lifecycle loads and saves the painting and runs the viewer.
 /// </summary>
 public static class PaintToolsetExtensions
 {
@@ -32,7 +36,12 @@ public static class PaintToolsetExtensions
         builder.Services.AddSingleton(sp => new PaintViewer(
             sp.GetRequiredService<PaintCanvas>(), sp.GetRequiredService<PaintLimits>(),
             sp.GetService<TimeProvider>() ?? TimeProvider.System));
-        builder.Services.AddSingleton<IToolsetLifecycle, PaintLifecycle>();
+        builder.Services.AddSingleton(sp => new PaintLiveViewer(
+            sp.GetRequiredService<PaintCanvas>(), sp.GetRequiredService<PaintLimits>(),
+            sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<ComponentStatusRegistry>(),
+            sp.GetRequiredService<ILogger<PaintLiveViewer>>()));
+        builder.Services.AddSingleton<IToolsetLifecycle>(sp => new PaintLifecycle(
+            sp.GetRequiredService<PaintPersistence>(), sp.GetRequiredService<PaintLiveViewer>()));
         builder.Services.AddToolsetDescriptor(name: "Paint", description: Description);
         return builder.WithTools<PaintTools>();
     }

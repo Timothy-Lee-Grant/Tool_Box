@@ -54,3 +54,6 @@
 # AI Friends launcher (#191, ADR-039): starts an external process (Terminal.app) from a script it writes, so it is named here by path.
 /src/ToolBox.Desktop/Friends/Launch/ @Timothy-Lee-Grant
 /tests/ToolBox.Desktop.Tests/Friends/Launch/ @Timothy-Lee-Grant
+# Paint live viewer (#168, ADR-041): a network listener with an Origin/Host check, so it is named here by path.
+/src/ToolSets/ToolBox.Paint/Live/ @Timothy-Lee-Grant
+/tests/ToolBox.Paint.Tests/Live/ @Timothy-Lee-Grant
