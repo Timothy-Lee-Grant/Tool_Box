@@ -202,7 +202,12 @@ public sealed class PaintLiveViewer(
         if (uri.Port != port || uri.UserInfo.Length > 0) return false;
         string host = uri.Host.Trim('[', ']');
         if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return true;
-        return IPAddress.TryParse(host, out var ip) && (IPAddress.IsLoopback(ip) || ip.Equals(bound));
+        if (!IPAddress.TryParse(host, out var ip)) return false;
+        if (IPAddress.IsLoopback(ip)) return true;
+        // A wildcard bind (0.0.0.0 or ::) means "every interface", not "this host name": it is never an own authority,
+        // otherwise "Host: 0.0.0.0:8096" would pass. On a wildcard bind only localhost and loopback IPs are accepted.
+        if (bound.Equals(IPAddress.Any) || bound.Equals(IPAddress.IPv6Any)) return false;
+        return ip.Equals(bound);
     }
 
     /// <summary>An Origin header is optional (non-browser clients send none) but, when present, must be this page's own origin.</summary>
