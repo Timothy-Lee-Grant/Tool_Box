@@ -8,11 +8,21 @@
   body { margin: 0; font: 14px system-ui, sans-serif; background: #222; color: #ddd; display: flex; flex-direction: column; align-items: center; }
   header { padding: 8px; display: flex; gap: 12px; align-items: center; }
   #status { font-variant-numeric: tabular-nums; }
+  #controls { display: flex; gap: 8px; align-items: center; padding: 0 8px 8px; }
+  #scrub { width: 28vw; }
   #canvas { background: #fff; max-width: 96vw; max-height: 86vh; box-shadow: 0 0 12px #000; }
 </style>
 </head>
 <body>
 <header><strong>Paint</strong><span id="status">connecting…</span></header>
+<div id="controls">
+  <button id="back" title="Step back one stroke">&#9664;</button>
+  <button id="play">Play</button>
+  <button id="fwd" title="Step forward one stroke">&#9654;</button>
+  <input id="scrub" type="range" min="0" max="0" value="0">
+  <label>Speed <input id="speed" type="range" min="1" max="200" value="10"> <span id="speedLabel">10/s</span></label>
+  <button id="live">Live</button>
+</div>
 <canvas id="canvas" width="1000" height="1000"></canvas>
 <script type="module" src="/app.js"></script>
 </body>

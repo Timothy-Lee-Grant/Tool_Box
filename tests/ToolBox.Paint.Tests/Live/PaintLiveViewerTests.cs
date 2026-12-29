@@ -211,6 +211,19 @@ public class PaintLiveViewerTests
         Assert.True(PaintLiveViewer.IsOwnAuthority("10.0.0.5:8096", IPAddress.Parse("10.0.0.5"), 8096) &&
                     !PaintLiveViewer.IsOwnAuthority("10.0.0.6:8096", IPAddress.Parse("10.0.0.5"), 8096));
 
+    [Theory]
+    [InlineData("0.0.0.0")]
+    [InlineData("::")]
+    public void A_wildcard_bound_address_is_never_an_own_host(string wildcard)
+    {
+        var bound = IPAddress.Parse(wildcard);
+        Assert.False(PaintLiveViewer.IsOwnAuthority("0.0.0.0:8096", bound, 8096));
+        Assert.False(PaintLiveViewer.IsOwnAuthority("[::]:8096", bound, 8096));
+        Assert.False(PaintLiveViewer.IsOwnOrigin("http://0.0.0.0:8096", bound, 8096));
+        Assert.True(PaintLiveViewer.IsOwnAuthority("localhost:8096", bound, 8096));
+        Assert.True(PaintLiveViewer.IsOwnAuthority("127.0.0.1:8096", bound, 8096));
+    }
+
     // ---- protocol ----
 
     [Fact]

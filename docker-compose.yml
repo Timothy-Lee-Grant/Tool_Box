@@ -10,6 +10,10 @@ services:
     ports:
       - "8081:8080" # host:container — Inspector connects to http://localhost:8081/mcp
       - "8090:8090" # host:container — voxel viewer WebSocket; viewer/index.html connects to ws://localhost:8090/voxel/
+      # Paint live viewer (ADR-041): loopback-only on the host, and the SAME port on both sides. The viewer's Host/Origin
+      # check requires the bound port, so the browser's http://127.0.0.1:8096/ must arrive as port 8096 inside the
+      # container. To publish a different host port, also set the Paint setting viewerPort to match (and change both sides here).
+      - "127.0.0.1:8096:8096"
     extra_hosts:
       # AI Friends (F-H): lets the container reach an Ollama on the machine running Docker as
       # host.docker.internal. Docker Desktop defines that name itself; plain Docker Engine on Linux does not.
@@ -19,6 +23,7 @@ services:
       # unreachable from the published ports, so both listeners opt in to all interfaces.
       TOOLBOX_Ports__Mcp__Address: "0.0.0.0"
       TOOLBOX_Ports__Viewer__Address: "0.0.0.0"
+      TOOLBOX_Ports__PaintViewer__Address: "0.0.0.0"
       # DNS-rebinding defense (ADR-021): McpGuardMiddleware answers 421 for any Host that is not
       # loopback (always allowed, any port, so localhost:8081 works) or listed here. The service
       # name is what other containers (LLM_Monitor) send. Deliberately NOT the bare AllowedHosts:

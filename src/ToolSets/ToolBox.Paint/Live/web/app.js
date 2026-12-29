@@ -57,8 +57,66 @@ function clearCanvas() {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 }
 
+// ---- replay ----
+// shown = how many strokes are on the bitmap. live = follow the end of the list as strokes arrive.
+// Replay runs entirely here, from the stroke list; the server does nothing extra. Undone strokes are gone from the
+// source of truth, so replay shows the painting as it survives.
+const playBtn = document.getElementById("play");
+const liveBtn = document.getElementById("live");
+const scrubEl = document.getElementById("scrub");
+const speedEl = document.getElementById("speed");
+const speedLabel = document.getElementById("speedLabel");
+let shown = 0;
+let live = true;
+let wantPos = 0;      // replay position to restore after a reset (undo, new_canvas) while not live
+let timer = null;
+
+function renderTo(k) {            // re-render strokes 0..k from scratch (scrubbing backward, resync)
+  clearCanvas();
+  for (let i = 0; i < k; i++) drawStroke(strokes[i]);
+  shown = k;
+}
+function seek(k) {
+  k = Math.max(0, Math.min(k, strokes.length));
+  if (k === shown) { /* nothing to draw */ }
+  else if (k > shown) { for (; shown < k; shown++) drawStroke(strokes[shown]); }
+  else renderTo(k);
+  live = k === strokes.length && !timer;
+  refresh();
+}
+function stopPlaying() { if (timer) { clearInterval(timer); timer = null; } playBtn.textContent = "Play"; }
+function play() {
+  if (timer) { stopPlaying(); refresh(); return; }
+  live = false;
+  if (shown >= strokes.length) renderTo(0);
+  playBtn.textContent = "Pause";
+  const perSecond = Math.max(1, Math.min(200, Number(speedEl.value) || 10));
+  const perTick = Math.max(1, Math.round(perSecond / 20));
+  timer = setInterval(() => {
+    seek(shown + perTick);
+    if (shown >= strokes.length) { stopPlaying(); live = true; refresh(); }
+  }, 1000 * perTick / perSecond);
+  refresh();
+}
+function refresh() {
+  scrubEl.max = String(strokes.length);
+  scrubEl.value = String(shown);
+  speedLabel.textContent = `${speedEl.value}/s`;
+  liveBtn.disabled = live;
+  showStatus(summary());
+}
+playBtn.onclick = play;
+liveBtn.onclick = () => { stopPlaying(); live = true; seek(strokes.length); live = true; refresh(); };
+document.getElementById("back").onclick = () => { stopPlaying(); live = false; seek(shown - 1); };
+document.getElementById("fwd").onclick = () => { stopPlaying(); seek(shown + 1); };
+scrubEl.oninput = () => { stopPlaying(); live = false; seek(Number(scrubEl.value)); };
+speedEl.oninput = () => { if (timer) { stopPlaying(); play(); } else refresh(); };
+
 function showStatus(text) { statusEl.textContent = text; }
-function summary() { return `${strokes.length} strokes · revision ${revision}`; }
+function summary() {
+  const pos = live ? "live" : `replay ${shown}/${strokes.length}`;
+  return `${pos} · ${strokes.length} strokes · revision ${revision}`;
+}
 
 function connect() {
   const ws = new WebSocket(`ws://${location.host}/ws`);
@@ -67,14 +125,19 @@ function connect() {
     const m = JSON.parse(ev.data);
     if (m.type === "reset") {
       canvas = { width: m.width, height: m.height, background: m.background };
+      wantPos = live ? 0 : shown;      // keep the replay position; it is clamped as the new strokes arrive
       strokes = []; revision = m.revision;
-      clearCanvas();
+      stopPlaying();
+      clearCanvas(); shown = 0;
     } else if (m.type === "strokes") {
       if (m.fromIndex !== strokes.length) { ws.close(); return; } // missed something: reconnect for a fresh snapshot
-      for (const s of m.strokes) { strokes.push(s); drawStroke(s); }
+      for (const s of m.strokes) strokes.push(s);
       revision = m.revision;
+      // Live follows the end; a replay view does not jump (it only restores its position after a reset).
+      const target = live ? strokes.length : Math.min(wantPos, strokes.length);
+      for (; shown < target; shown++) drawStroke(strokes[shown]);
     }
-    showStatus(summary());
+    refresh();
   };
   ws.onclose = () => {
     showStatus("disconnected, retrying…");
@@ -84,4 +147,5 @@ function connect() {
 }
 
 clearCanvas();
+refresh();
 connect();

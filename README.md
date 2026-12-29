@@ -404,6 +404,8 @@ Multi-stage, non-root, layer-cache-ordered Dockerfile; CI builds the image and p
 
 The Voxel viewer works through the container too — this compose file publishes `8090:8090` alongside the MCP port and sets both bind addresses to `0.0.0.0` explicitly (a loopback socket inside a container can't be reached through published ports), so `viewer/index.html` (`ws://localhost:8090/voxel/`) connects the same way whether the Host is running via `dotnet run` or inside Docker.
 
+**Paint live viewer in Docker.** `docker compose up` also publishes the Paint viewer as `"127.0.0.1:8096:8096"` (loopback only on your machine) and sets `TOOLBOX_Ports__PaintViewer__Address=0.0.0.0` inside the container. Open `http://127.0.0.1:8096/` while Paint is on. The **same port must be used on both sides**: the viewer's Host/Origin check requires the port it is bound to, so a request that arrives as `localhost:9000` is refused. If you publish a different host port, also set the Paint setting `viewerPort` to that number (and change both sides of the mapping to match). On a wildcard bind (`0.0.0.0`) only `localhost` and loopback IPs are accepted as Host; `0.0.0.0` itself is refused. The page has play/pause, step, a scrub slider, a speed control (1-200 strokes per second, default 10) and a Live button; replay runs in the browser from the stroke list, and strokes undone earlier are not part of it.
+
 ### AI Friends in Docker
 
 The container can reach an Ollama running on the machine that runs Docker, but you cannot chat with a containerised host in this release. What works and what doesn't:
