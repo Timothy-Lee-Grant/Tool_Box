@@ -44,6 +44,7 @@ public sealed class PaintLiveViewer(
         ["/"] = ("PaintViewer.index.html", "text/html; charset=utf-8"),
         ["/app.js"] = ("PaintViewer.app.js", "text/javascript; charset=utf-8"),
         ["/draw.mjs"] = ("PaintViewer.draw.mjs", "text/javascript; charset=utf-8"),
+        ["/replay.mjs"] = ("PaintViewer.replay.mjs", "text/javascript; charset=utf-8"),
     };
 
     private const string ContentSecurityPolicy =

@@ -89,7 +89,7 @@ public class PaintLiveViewerTests
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);
         Assert.Contains("default-src 'self'", page.Headers.GetValues("Content-Security-Policy").Single());
         Assert.Contains("<canvas", await page.Content.ReadAsStringAsync());
-        foreach (var path in new[] { "/app.js", "/draw.mjs" })
+        foreach (var path in new[] { "/app.js", "/draw.mjs", "/replay.mjs" })
         {
             var r = await http.GetAsync(rig.Http(path));
             Assert.Equal(HttpStatusCode.OK, r.StatusCode);
