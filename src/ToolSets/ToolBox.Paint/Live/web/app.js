@@ -1,6 +1,7 @@
 // The Paint live viewer page (ADR-041). This is the thin Canvas2D layer: it only replays the draw commands that
 // draw.mjs (the pure, tested drawing rules) produces. A preview for humans: view_canvas is the agent's source of truth.
 import { strokeToCommands } from "./draw.mjs";
+import { initial, seek, play as rplay, tick, goLive, reset, strokesArrived } from "./replay.mjs";
 
 const canvasEl = document.getElementById("canvas");
 const statusEl = document.getElementById("status");
@@ -58,7 +59,7 @@ function clearCanvas() {
 }
 
 // ---- replay ----
-// shown = how many strokes are on the bitmap. live = follow the end of the list as strokes arrive.
+// The position rules live in replay.mjs (pure, tested). This layer only applies the result to the canvas and controls.
 // Replay runs entirely here, from the stroke list; the server does nothing extra. Undone strokes are gone from the
 // source of truth, so replay shows the painting as it survives.
 const playBtn = document.getElementById("play");
@@ -66,55 +67,48 @@ const liveBtn = document.getElementById("live");
 const scrubEl = document.getElementById("scrub");
 const speedEl = document.getElementById("speed");
 const speedLabel = document.getElementById("speedLabel");
-let shown = 0;
-let live = true;
-let wantPos = 0;      // replay position to restore after a reset (undo, new_canvas) while not live
+let st = initial();
 let timer = null;
 
-function renderTo(k) {            // re-render strokes 0..k from scratch (scrubbing backward, resync)
-  clearCanvas();
-  for (let i = 0; i < k; i++) drawStroke(strokes[i]);
-  shown = k;
-}
-function seek(k) {
-  k = Math.max(0, Math.min(k, strokes.length));
-  if (k === shown) { /* nothing to draw */ }
-  else if (k > shown) { for (; shown < k; shown++) drawStroke(strokes[shown]); }
-  else renderTo(k);
-  live = k === strokes.length && !timer;
+function apply(res) {
+  st = res.state;
+  const d = res.draw;
+  if (d) {
+    if (d.clear) clearCanvas();
+    for (let i = d.from; i < d.to; i++) drawStroke(strokes[i]);
+  }
   refresh();
 }
 function stopPlaying() { if (timer) { clearInterval(timer); timer = null; } playBtn.textContent = "Play"; }
 function play() {
   if (timer) { stopPlaying(); refresh(); return; }
-  live = false;
-  if (shown >= strokes.length) renderTo(0);
+  apply(rplay(st));
   playBtn.textContent = "Pause";
   const perSecond = Math.max(1, Math.min(200, Number(speedEl.value) || 10));
   const perTick = Math.max(1, Math.round(perSecond / 20));
   timer = setInterval(() => {
-    seek(shown + perTick);
-    if (shown >= strokes.length) { stopPlaying(); live = true; refresh(); }
+    const res = tick(st, perTick);
+    apply(res);
+    if (res.ended) stopPlaying();
   }, 1000 * perTick / perSecond);
-  refresh();
 }
 function refresh() {
-  scrubEl.max = String(strokes.length);
-  scrubEl.value = String(shown);
+  scrubEl.max = String(st.length);
+  scrubEl.value = String(st.shown);
   speedLabel.textContent = `${speedEl.value}/s`;
-  liveBtn.disabled = live;
+  liveBtn.disabled = st.live;
   showStatus(summary());
 }
 playBtn.onclick = play;
-liveBtn.onclick = () => { stopPlaying(); live = true; seek(strokes.length); live = true; refresh(); };
-document.getElementById("back").onclick = () => { stopPlaying(); live = false; seek(shown - 1); };
-document.getElementById("fwd").onclick = () => { stopPlaying(); seek(shown + 1); };
-scrubEl.oninput = () => { stopPlaying(); live = false; seek(Number(scrubEl.value)); };
+liveBtn.onclick = () => { stopPlaying(); apply(goLive(st)); };
+document.getElementById("back").onclick = () => { stopPlaying(); apply(seek(st, st.shown - 1)); };
+document.getElementById("fwd").onclick = () => { stopPlaying(); apply(seek(st, st.shown + 1)); };
+scrubEl.oninput = () => { stopPlaying(); apply(seek(st, Number(scrubEl.value))); };
 speedEl.oninput = () => { if (timer) { stopPlaying(); play(); } else refresh(); };
 
 function showStatus(text) { statusEl.textContent = text; }
 function summary() {
-  const pos = live ? "live" : `replay ${shown}/${strokes.length}`;
+  const pos = st.live ? "live" : `replay ${st.shown}/${st.length}`;
   return `${pos} · ${strokes.length} strokes · revision ${revision}`;
 }
 
@@ -125,17 +119,14 @@ function connect() {
     const m = JSON.parse(ev.data);
     if (m.type === "reset") {
       canvas = { width: m.width, height: m.height, background: m.background };
-      wantPos = live ? 0 : shown;      // keep the replay position; it is clamped as the new strokes arrive
       strokes = []; revision = m.revision;
       stopPlaying();
-      clearCanvas(); shown = 0;
+      apply(reset(st));
     } else if (m.type === "strokes") {
       if (m.fromIndex !== strokes.length) { ws.close(); return; } // missed something: reconnect for a fresh snapshot
       for (const s of m.strokes) strokes.push(s);
       revision = m.revision;
-      // Live follows the end; a replay view does not jump (it only restores its position after a reset).
-      const target = live ? strokes.length : Math.min(wantPos, strokes.length);
-      for (; shown < target; shown++) drawStroke(strokes[shown]);
+      apply(strokesArrived(st, strokes.length));
     }
     refresh();
   };
