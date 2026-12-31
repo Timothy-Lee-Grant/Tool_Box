@@ -62,7 +62,7 @@ jobs:
       # fixture PaintRenderer is tested against. Node's built-in runner only: no package.json,
       # no npm install. The runner's preinstalled Node is enough.
       - name: Paint viewer drawing rules
-        run: node --test tests/ToolBox.Paint.Tests/Golden/rules.test.mjs
+        run: node --test tests/ToolBox.Paint.Tests/Golden/rules.test.mjs tests/ToolBox.Paint.Tests/Golden/replay.test.mjs
 
       - name: Upload GUI screenshots
         if: always()
