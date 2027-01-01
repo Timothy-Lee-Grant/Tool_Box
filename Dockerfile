@@ -73,6 +73,11 @@ ENV TOOLBOX_Ports__Viewer__Address=0.0.0.0
 # LocalApplicationData resolves in this image, so point it at /tmp (always writable, and
 # regenerated per container: the admin listener is loopback-only inside the container anyway).
 ENV TOOLBOX_Admin__TokenPath=/tmp/toolbox/admin-token
+# Desired state and toolset storage (ADR-034: IToolsetStorage is rooted at the folder of this file, so
+# Paint's canvas.json and Friends' files land beside it). The default, LocalApplicationData/ToolBox,
+# resolves under /app here, which the non-root user cannot write (issue #233). /data is created and
+# chowned below, before USER; a named volume mounted there inherits that ownership on first use.
+ENV TOOLBOX_Desired__Path=/data/desired-state.json
 EXPOSE 8080
 
 # The Voxel toolset's viewer-broadcast WebSocket (VoxelViewerBroadcastService, one fixed
@@ -80,6 +85,9 @@ EXPOSE 8080
 # (EXPOSE doesn't publish anything by itself); an actual compose file still has to add
 # its own `ports:` mapping to reach it.
 EXPOSE 8090
+
+# Create the state directory while still root, owned by the runtime user.
+RUN mkdir -p /data && chown $APP_UID:$APP_UID /data
 
 # Non-root: the .NET images define APP_UID for exactly this line.
 USER $APP_UID

@@ -372,7 +372,9 @@ The black-box test in `tests/ToolBox.E2E.Tests` (opt-in, `TOOLBOX_E2E=1`) runs t
 
 linux-arm64 loading is not proven in P-C: Paint is opt-in and Skia loads lazily, and no arm64 job exists. It is a release blocker in P-G (#169).
 
-The token is 32 random bytes (base64url) in `<LocalApplicationData>/ToolBox/admin-token` (mode 0600, directory 0700 on Unix; override `Admin:TokenPath` / `TOOLBOX_Admin__TokenPath`). Comparison hashes both sides with SHA-256 then `FixedTimeEquals`. Replacing the file by hand also rotates the token with no restart. The container sets the path under `/tmp/toolbox` because its user cannot write `/app`.- Desired-state file path: `Desired:Path` (env `TOOLBOX_Desired__Path`), default `LocalApplicationData/ToolBox/desired-state.json`. Not a port, but the other deployment key the Host reads at startup (ADR-017).
+The token is 32 random bytes (base64url) in `<LocalApplicationData>/ToolBox/admin-token` (mode 0600, directory 0700 on Unix; override `Admin:TokenPath` / `TOOLBOX_Admin__TokenPath`). Comparison hashes both sides with SHA-256 then `FixedTimeEquals`. Replacing the file by hand also rotates the token with no restart. The container sets the path under `/tmp/toolbox` because its user cannot write `/app`.
+
+- Desired-state file path: `Desired:Path` (env `TOOLBOX_Desired__Path`), default `LocalApplicationData/ToolBox/desired-state.json`. Not a port, but the other deployment key the Host reads at startup (ADR-017). The container sets it to `/data/desired-state.json` (a `/data` directory owned by the non-root user, mounted from the compose named volume `toolbox-data`), so toolset storage (ADR-034: Paint's `canvas.json`, Friends files) is writable and survives restarts; `docker compose down -v` resets it.
 
 ### Config precedence (highest wins)
 
