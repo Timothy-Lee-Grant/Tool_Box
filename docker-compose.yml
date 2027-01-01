@@ -29,6 +29,12 @@ services:
       # name is what other containers (LLM_Monitor) send. Deliberately NOT the bare AllowedHosts:
       # ASP.NET's HostFiltering would answer 400 before our guard could answer 421.
       TOOLBOX_Security__Mcp__AllowedHosts__0: "toolbox"
+    volumes:
+      # Container state (desired-state.json, paint/canvas.json, friends/) lives in /data (Dockerfile sets
+      # TOOLBOX_Desired__Path). A named volume keeps paintings and settings across container restarts;
+      # `docker compose down -v` removes it and resets them. The image pre-creates /data owned by the
+      # non-root user, and a new named volume copies that ownership.
+      - toolbox-data:/data
     healthcheck:
       # curl exists because the Dockerfile installs it — the aspnet base image
       # ships without it (LLM_Monitor's slim-image lesson, .NET edition).
@@ -37,3 +43,6 @@ services:
       timeout: 3s
       retries: 5
       start_period: 10s
+
+volumes:
+  toolbox-data:
